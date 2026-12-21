@@ -1,11 +1,23 @@
 import { z } from "zod";
 
+/** True for a real calendar day: rejects 2026-02-30, 2026-13-01 and the like. */
+function isCalendarDate(value: string): boolean {
+  const [y, m, d] = value.split("-").map(Number);
+  const t = new Date(Date.UTC(y, m - 1, d));
+  return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
+}
+
+const dateField = z
+  .string()
+  .regex(/^\d{4}-\d{2}-\d{2}$/, "date must be in YYYY-MM-DD format")
+  .refine(isCalendarDate, "That date doesn't exist");
+
 const baseExpenseFields = {
   description: z.string().trim().min(1, "Description is required").max(200),
   amount: z.number().int().positive("Amount must be a positive integer (minor currency units)"),
   currency: z.string().trim().length(3).optional().default("INR"),
   paidBy: z.string().uuid("paidBy must be a valid user id"),
-  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date must be in YYYY-MM-DD format"),
+  date: dateField,
   category: z.string().trim().max(50).optional(),
   notes: z.string().trim().max(1000).optional(),
 };
@@ -24,28 +36,49 @@ const sharesParticipant = z.object({
   shares: z.number().int().positive(),
 });
 
-export const createExpenseSchema = z.discriminatedUnion("splitType", [
-  z.object({
-    splitType: z.literal("equal"),
-    participants: z.array(equalParticipant).min(1),
-    ...baseExpenseFields,
+/**
+ * The four split shapes, each combined with `fields`. Shared by a
+ * one-off expense and a recurring one, so the split rules can't drift
+ * apart.
+ */
+function withSplit<T extends z.ZodRawShape>(fields: T) {
+  return z.discriminatedUnion("splitType", [
+    z.object({ splitType: z.literal("equal"), participants: z.array(equalParticipant).min(1), ...fields }),
+    z.object({ splitType: z.literal("exact"), participants: z.array(exactParticipant).min(1), ...fields }),
+    z.object({
+      splitType: z.literal("percentage"),
+      participants: z.array(percentageParticipant).min(1),
+      ...fields,
+    }),
+    z.object({ splitType: z.literal("shares"), participants: z.array(sharesParticipant).min(1), ...fields }),
+  ]);
+}
+
+export const createExpenseSchema = withSplit({ ...baseExpenseFields, date: dateField });
+
+const { date: _date, ...recurringBaseFields } = baseExpenseFields;
+
+export const createRecurringExpenseSchema = withSplit({
+  ...recurringBaseFields,
+  frequency: z.enum(["weekly", "monthly", "yearly"], {
+    error: "frequency must be weekly, monthly or yearly",
   }),
-  z.object({
-    splitType: z.literal("exact"),
-    participants: z.array(exactParticipant).min(1),
-    ...baseExpenseFields,
-  }),
-  z.object({
-    splitType: z.literal("percentage"),
-    participants: z.array(percentageParticipant).min(1),
-    ...baseExpenseFields,
-  }),
-  z.object({
-    splitType: z.literal("shares"),
-    participants: z.array(sharesParticipant).min(1),
-    ...baseExpenseFields,
-  }),
-]);
+  interval: z.number().int().min(1).max(12).optional().default(1),
+  startDate: dateField,
+  endDate: dateField.optional(),
+}).refine((v) => !v.endDate || v.endDate >= v.startDate, {
+  message: "The end date can't be before the start date",
+  path: ["endDate"],
+});
+
+export const updateRecurringExpenseSchema = z.object({
+  active: z.boolean({ error: "active must be true or false" }),
+});
+
+export const recurringIdParamsSchema = z.object({
+  groupId: z.string().uuid("Invalid group id"),
+  recurringId: z.string().uuid("Invalid recurring expense id"),
+});
 
 export const expenseIdParamsSchema = z.object({
   groupId: z.string().uuid("Invalid group id"),

@@ -32,6 +32,13 @@ export function errorHandler(
     return;
   }
 
+  // express.raw() / express.json() reject an oversized body before any
+  // route code runs. Say so plainly instead of a generic 500.
+  if (isBodyTooLargeError(err)) {
+    res.status(413).json({ error: { message: "That file or request is too large" } });
+    return;
+  }
+
   // Unexpected error — log full detail server-side, never expose it.
   console.error("Unhandled error:", err);
 
@@ -50,6 +57,14 @@ function isBodyParseError(err: unknown): boolean {
     typeof err === "object" &&
     err !== null &&
     (err as { type?: unknown }).type === "entity.parse.failed"
+  );
+}
+
+function isBodyTooLargeError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { type?: unknown }).type === "entity.too.large"
   );
 }
 

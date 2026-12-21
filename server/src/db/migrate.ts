@@ -121,6 +121,61 @@ const migrations: Migration[] = [
       `);
     },
   },
+  {
+    // Phase 12: receipts and recurring expenses.
+    id: "0005_receipts_recurring",
+    up: (db) => {
+      db.exec(`
+        -- One receipt per expense, stored in the database itself so the
+        -- app stays a single process with a single file to back up.
+        CREATE TABLE expense_receipts (
+          expense_id TEXT PRIMARY KEY REFERENCES expenses(id) ON DELETE CASCADE,
+          mime_type TEXT NOT NULL,
+          size_bytes INTEGER NOT NULL CHECK (size_bytes > 0),
+          data BLOB NOT NULL,
+          uploaded_by TEXT NOT NULL REFERENCES users(id),
+          uploaded_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE TABLE recurring_expenses (
+          id TEXT PRIMARY KEY,
+          group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+          description TEXT NOT NULL,
+          amount INTEGER NOT NULL CHECK (amount > 0),
+          currency TEXT NOT NULL DEFAULT 'INR',
+          paid_by TEXT NOT NULL REFERENCES users(id),
+          split_type TEXT NOT NULL CHECK (split_type IN ('equal', 'exact', 'percentage', 'shares')),
+          participants_json TEXT NOT NULL,
+          category TEXT,
+          notes TEXT,
+          frequency TEXT NOT NULL CHECK (frequency IN ('weekly', 'monthly', 'yearly')),
+          interval_count INTEGER NOT NULL DEFAULT 1 CHECK (interval_count BETWEEN 1 AND 12),
+          start_date TEXT NOT NULL,
+          end_date TEXT,
+          -- Occurrence n falls on start_date + n intervals. Counting
+          -- occurrences (instead of adding a month to the last date)
+          -- keeps "the 31st" on the 31st after a short month.
+          occurrences_generated INTEGER NOT NULL DEFAULT 0,
+          next_date TEXT,
+          active INTEGER NOT NULL DEFAULT 1 CHECK (active IN (0, 1)),
+          paused_reason TEXT,
+          created_by TEXT NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE INDEX idx_recurring_expenses_group_id ON recurring_expenses(group_id);
+        CREATE INDEX idx_recurring_expenses_due ON recurring_expenses(active, next_date);
+
+        ALTER TABLE expenses ADD COLUMN recurring_id TEXT
+          REFERENCES recurring_expenses(id) ON DELETE SET NULL;
+
+        -- A schedule can never create the same occurrence twice.
+        CREATE UNIQUE INDEX idx_expenses_recurring_occurrence
+          ON expenses(recurring_id, expense_date) WHERE recurring_id IS NOT NULL;
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

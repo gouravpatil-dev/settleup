@@ -14,6 +14,7 @@ import { AddExpense } from "./pages/AddExpense";
 import { ExpenseDetails } from "./pages/ExpenseDetails";
 import { Balances } from "./pages/Balances";
 import { Analytics } from "./pages/Analytics";
+import { Recurring } from "./pages/Recurring";
 import { AlgorithmVisualizer } from "./pages/AlgorithmVisualizer";
 import { NotFound } from "./pages/NotFound";
 
@@ -39,6 +40,7 @@ export function App() {
                     <Route path="/groups/:groupId/expenses/:expenseId" element={<ExpenseDetails />} />
                     <Route path="/groups/:groupId/balances" element={<Balances />} />
                     <Route path="/groups/:groupId/analytics" element={<Analytics />} />
+                    <Route path="/groups/:groupId/recurring" element={<Recurring />} />
                   </Route>
                   <Route path="*" element={<NotFound />} />
                 </Route>

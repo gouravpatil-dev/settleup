@@ -23,7 +23,14 @@ export type GroupActivityType =
   | "member.added"
   | "member.removed"
   | "group.renamed"
-  | "group.deleted";
+  | "group.deleted"
+  // Phase 12
+  | "receipt.added"
+  | "receipt.removed"
+  | "recurring.created"
+  | "recurring.updated"
+  | "recurring.deleted"
+  | "recurring.generated";
 
 export interface GroupActivityEvent {
   /** Unique per event, so clients can ignore a duplicate delivery. */
@@ -36,6 +43,8 @@ export interface GroupActivityEvent {
   expense?: { id: string; description: string; amount: number; currency: string };
   settlement?: { id: string; fromName: string; toName: string; amount: number };
   member?: { userId: string; name: string };
+  /** recurring.*: the schedule. For recurring.generated, how many expenses it just added. */
+  recurring?: { id: string; description: string; amount: number; count?: number };
 }
 
 export interface PublishedGroupEvent {
