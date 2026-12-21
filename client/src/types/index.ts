@@ -114,3 +114,49 @@ export interface AlgorithmDemoResult {
   transactions: Array<{ from: string; to: string; amount: number }>;
   steps: AlgorithmDemoStep[];
 }
+
+// ---------- Phase 10: analytics ----------
+
+export interface AnalyticsTotals {
+  totalSpent: number;
+  expenseCount: number;
+  averageExpense: number;
+  largestExpense: { id: string; description: string; amount: number; date: string } | null;
+  firstExpenseDate: string | null;
+  lastExpenseDate: string | null;
+  totalSettled: number;
+  settlementCount: number;
+  outstanding: number;
+}
+
+export interface MonthlySpend {
+  /** YYYY-MM */
+  month: string;
+  total: number;
+  count: number;
+}
+
+export interface CategorySpend {
+  category: string;
+  total: number;
+  count: number;
+}
+
+export interface MemberSpend {
+  userId: string;
+  name: string | null;
+  isMember: boolean;
+  paid: number;
+  share: number;
+  settledOut: number;
+  settledIn: number;
+  balance: number;
+}
+
+export interface GroupAnalytics {
+  currency: string;
+  totals: AnalyticsTotals;
+  byMonth: MonthlySpend[];
+  byCategory: CategorySpend[];
+  byMember: MemberSpend[];
+}

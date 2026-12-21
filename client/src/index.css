@@ -1354,3 +1354,237 @@ a.list-item:hover {
 .group-card .badge {
   align-self: flex-start;
 }
+
+/* ---------- Analytics (Phase 10) ----------
+   Two series colours, validated together for colour-blind separation
+   and 3:1 contrast on white: indigo (the brand primary) for "paid",
+   teal for "their share". Single-series charts use indigo only. */
+
+:root {
+  --series-paid: #4f46e5;
+  --series-share: #0d9488;
+}
+
+.month-chart {
+  display: flex;
+  align-items: stretch;
+  gap: 2px;
+  height: 220px;
+  overflow-x: auto;
+  padding-bottom: 0.25rem;
+}
+
+.month-col {
+  flex: 1 0 48px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 0.3rem;
+  min-width: 48px;
+  cursor: default;
+}
+
+.month-col:hover .month-bar {
+  background: var(--color-primary-hover);
+}
+
+.month-value {
+  font-size: 0.7rem;
+  color: var(--color-text-muted);
+  font-variant-numeric: tabular-nums;
+  min-height: 1em;
+  white-space: nowrap;
+}
+
+.month-bar-track {
+  flex: 1;
+  width: 100%;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.month-bar {
+  width: min(32px, 70%);
+  background: var(--series-paid);
+  border-radius: 4px 4px 0 0;
+}
+
+.month-label {
+  font-size: 0.75rem;
+  color: var(--color-text-muted);
+  white-space: nowrap;
+}
+
+.hbar-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.85rem;
+}
+
+.hbar-row {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.hbar-head {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.hbar-name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.hbar-value {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.hbar-track {
+  height: 8px;
+  background: var(--color-surface-muted);
+  border-radius: 4px;
+}
+
+.hbar-fill {
+  height: 100%;
+  background: var(--series-paid);
+  border-radius: 4px;
+}
+
+.chart-legend {
+  display: flex;
+  gap: 1.25rem;
+  font-size: 0.85rem;
+  color: var(--color-text-muted);
+  margin-bottom: 0.75rem;
+}
+
+.chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.legend-swatch {
+  display: inline-block;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+}
+
+.legend-swatch.series-paid,
+.pair-bar.series-paid {
+  background: var(--series-paid);
+}
+
+.legend-swatch.series-share,
+.pair-bar.series-share {
+  background: var(--series-share);
+}
+
+.data-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+}
+
+.data-table th,
+.data-table td {
+  padding: 0.6rem 0.5rem;
+  border-bottom: 1px solid var(--color-border);
+  text-align: left;
+  vertical-align: middle;
+}
+
+.data-table thead th {
+  font-size: 0.75rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--color-text-muted);
+  font-weight: 600;
+}
+
+.data-table tbody th {
+  font-weight: 500;
+}
+
+.data-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.data-table tr:last-child th,
+.data-table tr:last-child td {
+  border-bottom: none;
+}
+
+.member-table tr.row-me {
+  background: var(--color-primary-soft);
+}
+
+.member-cell {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.member-cell .badge {
+  margin-left: 0.4rem;
+}
+
+.pair-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: 160px;
+  max-width: 40vw;
+  margin-top: 0.3rem;
+}
+
+.pair-bar {
+  height: 6px;
+  border-radius: 3px;
+}
+
+@media (max-width: 520px) {
+  .member-table .pair-bars {
+    display: none;
+  }
+
+  .data-table th,
+  .data-table td {
+    padding: 0.5rem 0.3rem;
+  }
+}
+
+.stat-row-compact {
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+}
+
+.table-scroll {
+  overflow-x: auto;
+}
+
+@media (max-width: 520px) {
+  .stat-row-compact .stat-value {
+    font-size: 1.1rem;
+  }
+
+  .member-table {
+    font-size: 0.8rem;
+  }
+
+  .member-table .avatar {
+    display: none;
+  }
+}
