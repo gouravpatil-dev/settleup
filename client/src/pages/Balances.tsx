@@ -2,6 +2,8 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useAsync } from "../hooks/useAsync";
+import { useToast } from "../hooks/useToast";
+import { useConfirm } from "../hooks/useConfirm";
 import {
   getGroupBalances,
   getSettlementPlan,
@@ -10,83 +12,87 @@ import {
   deleteSettlement,
 } from "../services/balances";
 import { getGroup, listMembers } from "../services/groups";
+import { errorMessage } from "../services/api";
 import { WhySettlement } from "../components/WhySettlement";
 import { LoadingState } from "../components/LoadingState";
-import { ErrorState } from "../components/ErrorState";
-import { ApiError } from "../services/api";
+import { ErrorState, InlineError } from "../components/ErrorState";
+import { EmptyState } from "../components/EmptyState";
+import { Avatar } from "../components/Avatar";
+import { SubmitButton } from "../components/SubmitButton";
 import { formatCurrency, toMinorUnits, toMajorUnits } from "../utils/currency";
+import { formatDate, todayLocalIso } from "../utils/date";
 import type { SettlementTransaction } from "../types";
 
-const today = new Date().toISOString().slice(0, 10);
-
 async function fetchSettlementPageData(groupId: string) {
-  const [groupRes, balancesRes, historyRes, membersRes] = await Promise.all([
+  // The plan is cheap to compute, so load it with everything else
+  // instead of hiding it behind an "Optimize" click.
+  const [groupRes, balancesRes, historyRes, membersRes, planRes] = await Promise.all([
     getGroup(groupId),
     getGroupBalances(groupId),
     listSettlementHistory(groupId),
     listMembers(groupId),
+    getSettlementPlan(groupId),
   ]);
   return {
     group: groupRes.group,
     balances: balancesRes.balances,
     history: historyRes.settlements,
     members: membersRes.members,
+    plan: planRes.transactions,
   };
 }
+
+const txKey = (tx: SettlementTransaction) => `${tx.from}->${tx.to}`;
 
 export function Balances() {
   const { groupId } = useParams<{ groupId: string }>();
   const { user } = useAuth();
+  const toast = useToast();
+  const confirm = useConfirm();
   const { data, loading, error, refetch } = useAsync(
     () => fetchSettlementPageData(groupId!),
     [groupId]
   );
 
-  const [plan, setPlan] = useState<SettlementTransaction[] | null>(null);
-  const [planLoading, setPlanLoading] = useState(false);
-  const [planError, setPlanError] = useState<string | null>(null);
-
   const [markingKey, setMarkingKey] = useState<string | null>(null);
   const [markAmount, setMarkAmount] = useState("");
   const [markSubmitting, setMarkSubmitting] = useState(false);
   const [markError, setMarkError] = useState<string | null>(null);
-
-  const [undoError, setUndoError] = useState<string | null>(null);
+  const [undoingId, setUndoingId] = useState<string | null>(null);
+  const [version, setVersion] = useState(0);
 
   if (loading) return <LoadingState label="Loading balances…" />;
   if (error) return <ErrorState message={error} onRetry={refetch} />;
   if (!data) return null;
 
-  const { group, balances, history, members } = data;
+  const { group, balances, history, members, plan } = data;
+  const nameOf = (id: string, fallback?: string | null) =>
+    fallback ?? members.find((m) => m.userId === id)?.name ?? "Former member";
   const sorted = [...balances].sort((a, b) => b.balance - a.balance);
+  const maxAbs = Math.max(1, ...balances.map((b) => Math.abs(b.balance)));
   const isOwner = members.some((m) => m.userId === user?.id && m.role === "owner");
+  const allSettled = balances.every((b) => b.balance === 0);
 
-  async function handleOptimize() {
-    if (!groupId) return;
-    setPlanLoading(true);
-    setPlanError(null);
-    try {
-      const res = await getSettlementPlan(groupId);
-      setPlan(res.transactions);
-    } catch (err) {
-      setPlanError(err instanceof ApiError ? err.message : "Could not compute a settlement plan");
-    } finally {
-      setPlanLoading(false);
-    }
+  async function reload() {
+    setVersion((v) => v + 1);
+    await refetch();
   }
 
   function startMarking(tx: SettlementTransaction) {
-    const key = `${tx.from}-${tx.to}`;
-    setMarkingKey(key);
+    setMarkingKey(txKey(tx));
     setMarkAmount(toMajorUnits(tx.amount).toFixed(2));
     setMarkError(null);
   }
 
   async function confirmMarkPaid(tx: SettlementTransaction) {
     if (!groupId) return;
-    const rupees = parseFloat(markAmount);
-    if (!rupees || rupees <= 0) {
-      setMarkError("Enter an amount greater than zero");
+    const minor = toMinorUnits(parseFloat(markAmount));
+    if (!Number.isFinite(minor) || minor <= 0) {
+      setMarkError("Enter an amount greater than ₹0");
+      return;
+    }
+    if (minor > tx.amount) {
+      setMarkError(`That's more than the ${formatCurrency(tx.amount)} owed. Enter ${formatCurrency(tx.amount)} or less.`);
       return;
     }
     setMarkSubmitting(true);
@@ -95,136 +101,234 @@ export function Balances() {
       await recordSettlement(groupId, {
         fromUserId: tx.from,
         toUserId: tx.to,
-        amount: toMinorUnits(rupees),
-        date: today,
+        amount: minor,
+        date: todayLocalIso(),
       });
       setMarkingKey(null);
-      setPlan(null); // stale now — re-optimize on next click
-      refetch();
+      toast.success(
+        `Recorded: ${nameOf(tx.from, tx.fromName)} paid ${nameOf(tx.to, tx.toName)} ${formatCurrency(minor)}`
+      );
+      await reload();
     } catch (err) {
-      setMarkError(err instanceof ApiError ? err.message : "Could not record the settlement");
+      setMarkError(errorMessage(err, "Could not record the payment"));
     } finally {
       setMarkSubmitting(false);
     }
   }
 
-  async function handleUndo(settlementId: string) {
+  async function handleUndo(settlementId: string, label: string) {
     if (!groupId) return;
-    setUndoError(null);
+    const ok = await confirm({
+      title: "Mark this payment as unpaid?",
+      message: `${label}. The balances will go back to how they were before it was recorded.`,
+      confirmLabel: "Mark as unpaid",
+      danger: true,
+    });
+    if (!ok) return;
+    setUndoingId(settlementId);
     try {
       await deleteSettlement(groupId, settlementId);
-      setPlan(null);
-      refetch();
+      toast.success("Payment removed and balances updated");
+      await reload();
     } catch (err) {
-      setUndoError(err instanceof ApiError ? err.message : "Could not undo this settlement");
+      toast.error(errorMessage(err, "Could not undo this payment"));
+    } finally {
+      setUndoingId(null);
     }
   }
 
   return (
-    <div>
-      <p>
-        <Link to={`/groups/${groupId}`}>← {group.name}</Link>
-      </p>
-      <h1>Balances</h1>
+    <div className="page">
+      <Link to={`/groups/${groupId}`} className="back-link">
+        ← {group.name}
+      </Link>
+      <div className="page-header">
+        <div>
+          <h1>Balances</h1>
+          <p className="muted">Who owes what in {group.name}, and the fewest payments to settle it.</p>
+        </div>
+      </div>
 
-      {balances.every((b) => b.balance === 0) && (
-        <p className="empty-state">Everyone is settled up — no balances owed.</p>
+      {allSettled && (
+        <div className="settled-banner">
+          <span aria-hidden="true">🎉</span> Everyone is settled up. Nothing is owed.
+        </div>
       )}
 
-      <ul className="balance-list">
-        {sorted.map((b) => (
-          <li key={b.userId} className={b.balance === 0 ? "" : b.balance > 0 ? "positive" : "negative"}>
-            <span>{b.name ?? b.userId}</span>
-            <span>
-              {b.balance === 0
-                ? "settled up"
-                : b.balance > 0
-                  ? `is owed ${formatCurrency(b.balance)}`
-                  : `owes ${formatCurrency(Math.abs(b.balance))}`}
-            </span>
-          </li>
-        ))}
-      </ul>
-
-      <section>
-        <h2>Settle up</h2>
-        {!plan && (
-          <button type="button" onClick={handleOptimize} disabled={planLoading}>
-            {planLoading ? "Calculating…" : "Optimize settlement"}
-          </button>
-        )}
-        {planError && <ErrorState message={planError} />}
-
-        {plan && plan.length === 0 && <p className="empty-state">Nothing to settle — everyone's even.</p>}
-
-        {plan && plan.length > 0 && (
-          <ul className="member-list">
-            {plan.map((tx) => {
-              const key = `${tx.from}-${tx.to}`;
-              const isMarking = markingKey === key;
+      <div className="grid-2">
+        <section className="card">
+          <div className="card-header">
+            <h2>Net balances</h2>
+          </div>
+          <ul className="list">
+            {sorted.map((b) => {
+              const name = nameOf(b.userId, b.name);
+              const pct = (Math.abs(b.balance) / maxAbs) * 100;
               return (
-                <li key={key}>
-                  <span>
-                    {tx.fromName} owes {tx.toName} {formatCurrency(tx.amount)}
-                  </span>
-                  {!isMarking && (
-                    <button type="button" onClick={() => startMarking(tx)}>
-                      Mark as paid
-                    </button>
-                  )}
-                  {isMarking && (
-                    <span className="split-input-row">
-                      <input
-                        type="number"
-                        inputMode="decimal"
-                        step="0.01"
-                        min="0.01"
-                        value={markAmount}
-                        onChange={(e) => setMarkAmount(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => confirmMarkPaid(tx)}
-                        disabled={markSubmitting}
-                      >
-                        {markSubmitting ? "Saving…" : "Confirm"}
-                      </button>
-                      <button type="button" onClick={() => setMarkingKey(null)}>
-                        Cancel
-                      </button>
+                <li key={b.userId} className="list-item">
+                  <Avatar name={name} seed={b.userId} />
+                  <span className="list-item-main">
+                    <span className="list-item-title">
+                      {name}
+                      {b.userId === user?.id && <span className="muted"> (you)</span>}
                     </span>
+                    <span className="list-item-sub">
+                      {b.balance === 0 ? "Settled up" : b.balance > 0 ? "Is owed" : "Owes"}
+                    </span>
+                    {b.balance !== 0 && (
+                      <span className="balance-row-bar" aria-hidden="true">
+                        <div
+                          className={b.balance > 0 ? "bar-positive" : "bar-negative"}
+                          style={{ width: `${pct}%` }}
+                        />
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className={`list-item-end amount ${b.balance > 0 ? "amount-positive" : b.balance < 0 ? "amount-negative" : "muted"}`}
+                  >
+                    {b.balance === 0 ? "—" : formatCurrency(Math.abs(b.balance))}
+                  </span>
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2>Suggested payments</h2>
+              {plan.length > 0 && (
+                <p className="small muted">
+                  {plan.length} {plan.length === 1 ? "payment" : "payments"} settles the whole group.
+                </p>
+              )}
+            </div>
+          </div>
+          {plan.length === 0 ? (
+            <p className="muted">Nothing to settle. Everyone's even.</p>
+          ) : (
+            <ul className="list">
+              {plan.map((tx) => {
+                const key = txKey(tx);
+                const isMarking = markingKey === key;
+                const from = nameOf(tx.from, tx.fromName);
+                const to = nameOf(tx.to, tx.toName);
+                return (
+                  <li key={key} className="list-item" style={{ flexWrap: "wrap" }}>
+                    <span className="list-item-main">
+                      <span className="transfer">
+                        <Avatar name={from} seed={tx.from} size="sm" />
+                        <strong>{from}</strong>
+                        <span className="transfer-arrow">→</span>
+                        <strong>{to}</strong>
+                      </span>
+                      <span className="amount" style={{ marginTop: "0.2rem" }}>
+                        {formatCurrency(tx.amount)}
+                      </span>
+                    </span>
+                    <span className="list-item-end">
+                      {!isMarking && (
+                        <button type="button" className="btn-sm" onClick={() => startMarking(tx)}>
+                          Mark as paid
+                        </button>
+                      )}
+                    </span>
+                    {isMarking && (
+                      <form
+                        className="mark-paid-form"
+                        style={{ width: "100%" }}
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          void confirmMarkPaid(tx);
+                        }}
+                      >
+                        <span className="input-prefix">
+                          <span>₹</span>
+                          <input
+                            type="number"
+                            inputMode="decimal"
+                            step="0.01"
+                            min="0.01"
+                            value={markAmount}
+                            onChange={(e) => setMarkAmount(e.target.value)}
+                            aria-label="Amount paid"
+                            autoFocus
+                          />
+                        </span>
+                        <SubmitButton busy={markSubmitting} busyLabel="Saving…" className="btn-primary btn-sm">
+                          Confirm
+                        </SubmitButton>
+                        <button
+                          type="button"
+                          className="btn-ghost btn-sm"
+                          onClick={() => {
+                            setMarkingKey(null);
+                            setMarkError(null);
+                          }}
+                        >
+                          Cancel
+                        </button>
+                        <span className="small muted">Paid less? Enter the actual amount.</span>
+                      </form>
+                    )}
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {markError && (
+            <div style={{ marginTop: "0.75rem" }}>
+              <InlineError message={markError} onDismiss={() => setMarkError(null)} />
+            </div>
+          )}
+        </section>
+      </div>
+
+      {groupId && <WhySettlement groupId={groupId} version={version} />}
+
+      <section className="card">
+        <div className="card-header">
+          <h2>Payment history</h2>
+        </div>
+        {history.length === 0 ? (
+          <EmptyState icon="🕓" title="No payments recorded yet">
+            <p className="small">Use "Mark as paid" above when someone settles up.</p>
+          </EmptyState>
+        ) : (
+          <ul className="list">
+            {history.map((s) => {
+              const from = nameOf(s.fromUserId, s.fromName);
+              const to = nameOf(s.toUserId, s.toName);
+              const label = `${from} paid ${to} ${formatCurrency(s.amount)}`;
+              return (
+                <li key={s.id} className="list-item">
+                  <span className="badge badge-success" aria-hidden="true">
+                    ✓
+                  </span>
+                  <span className="list-item-main">
+                    <span className="list-item-title">{label}</span>
+                    <span className="list-item-sub">
+                      {formatDate(s.date)}
+                      {s.note && ` · ${s.note}`}
+                    </span>
+                  </span>
+                  {(s.recordedBy === user?.id || isOwner) && (
+                    <button
+                      type="button"
+                      className="btn-ghost btn-sm"
+                      onClick={() => handleUndo(s.id, label)}
+                      disabled={undoingId === s.id}
+                    >
+                      {undoingId === s.id ? "Undoing…" : "Undo"}
+                    </button>
                   )}
                 </li>
               );
             })}
           </ul>
         )}
-        {markError && <ErrorState message={markError} />}
-      </section>
-
-      {groupId && <WhySettlement groupId={groupId} />}
-
-      <section>
-        <h2>Settlement history</h2>
-        {history.length === 0 && <p className="empty-state">No settlements recorded yet.</p>}
-        {history.length > 0 && (
-          <ul className="member-list">
-            {history.map((s) => (
-              <li key={s.id}>
-                <span>
-                  {s.fromName} paid {s.toName} {formatCurrency(s.amount)} on {s.date}
-                  {s.note && ` — ${s.note}`}
-                </span>
-                {(s.recordedBy === user?.id || isOwner) && (
-                  <button type="button" onClick={() => handleUndo(s.id)}>
-                    Mark as unpaid
-                  </button>
-                )}
-              </li>
-            ))}
-          </ul>
-        )}
-        {undoError && <ErrorState message={undoError} />}
       </section>
     </div>
   );

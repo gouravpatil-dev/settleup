@@ -1,17 +1,8 @@
-import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
 import { getCurrentUser, loginUser, logoutUser, registerUser } from "../services/auth";
 import { ApiError } from "../services/api";
+import { AuthContext } from "./authContext";
 import type { User } from "../types";
-
-interface AuthContextValue {
-  user: User | null;
-  loading: boolean;
-  login: (email: string, password: string) => Promise<void>;
-  register: (email: string, name: string, password: string) => Promise<void>;
-  logout: () => Promise<void>;
-}
-
-const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
@@ -21,7 +12,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     getCurrentUser()
       .then((res) => setUser(res.user))
       .catch((err) => {
-        // A 401 here just means "not logged in yet" — not an error to surface.
+        // A 401 here just means "not logged in yet", not an error to surface.
         if (!(err instanceof ApiError && err.status === 401)) {
           console.error("Failed to resolve session:", err);
         }
@@ -40,21 +31,19 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
-    await logoutUser();
-    setUser(null);
+    try {
+      await logoutUser();
+    } finally {
+      // Even if the server call fails (e.g. it's unreachable), the user
+      // asked to be logged out of this tab, so honour that locally.
+      setUser(null);
+    }
   }, []);
 
-  return (
-    <AuthContext.Provider value={{ user, loading, login, register, logout }}>
-      {children}
-    </AuthContext.Provider>
+  const value = useMemo(
+    () => ({ user, loading, login, register, logout }),
+    [user, loading, login, register, logout]
   );
-}
 
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error("useAuth must be used within an AuthProvider");
-  }
-  return ctx;
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

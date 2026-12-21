@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { optimizeSettlements, type SettlementTransaction } from "./settlementOptimizer.js";
+import { optimizeSettlements, optimizeSettlementsWithSteps, type SettlementTransaction } from "./settlementOptimizer.js";
 import type { MemberBalance } from "./balanceCalculator.js";
 
 /** Applies a settlement plan to a set of balances and returns the result. */
@@ -36,6 +36,96 @@ function assertInvariants(balances: MemberBalance[], plan: SettlementTransaction
     expect(tx.from).not.toBe(tx.to);
   }
 }
+
+describe("optimizeSettlementsWithSteps", () => {
+  it("produces the same transactions as optimizeSettlements", () => {
+    const balances: MemberBalance[] = [
+      { userId: "A", balance: 500 },
+      { userId: "B", balance: 100 },
+      { userId: "C", balance: -300 },
+      { userId: "D", balance: -300 },
+    ];
+    const { transactions } = optimizeSettlementsWithSteps(balances);
+    expect(transactions).toEqual(optimizeSettlements(balances));
+  });
+
+  it("numbers steps sequentially starting at 1", () => {
+    const balances: MemberBalance[] = [
+      { userId: "a", balance: 300 },
+      { userId: "b", balance: -100 },
+      { userId: "c", balance: -200 },
+    ];
+    const { steps } = optimizeSettlementsWithSteps(balances);
+    expect(steps.map((s) => s.step)).toEqual([1, 2]);
+  });
+
+  it("tracks correct running remaining balances across multiple steps", () => {
+    // A +500, B +100, C -300, D -300 (the spec's worked example)
+    const balances: MemberBalance[] = [
+      { userId: "A", balance: 500 },
+      { userId: "B", balance: 100 },
+      { userId: "C", balance: -300 },
+      { userId: "D", balance: -300 },
+    ];
+    const { steps } = optimizeSettlementsWithSteps(balances);
+
+    // Step 1: C -> A 300. A was owed 500, now owed 200. C owed 300, now owes 0.
+    expect(steps[0]).toMatchObject({
+      from: "C",
+      to: "A",
+      amount: 300,
+      creditorRemainingBefore: 500,
+      creditorRemainingAfter: 200,
+      debtorRemainingBefore: 300,
+      debtorRemainingAfter: 0,
+    });
+    // Step 2: D -> A 200. A was owed 200, now owed 0. D owed 300, now owes 100.
+    expect(steps[1]).toMatchObject({
+      from: "D",
+      to: "A",
+      amount: 200,
+      creditorRemainingBefore: 200,
+      creditorRemainingAfter: 0,
+      debtorRemainingBefore: 300,
+      debtorRemainingAfter: 100,
+    });
+    // Step 3: D -> B 100. B was owed 100, now owed 0. D owed 100, now owes 0.
+    expect(steps[2]).toMatchObject({
+      from: "D",
+      to: "B",
+      amount: 100,
+      creditorRemainingBefore: 100,
+      creditorRemainingAfter: 0,
+      debtorRemainingBefore: 100,
+      debtorRemainingAfter: 0,
+    });
+  });
+
+  it("every step's remaining-after equals remaining-before minus the transaction amount", () => {
+    const balances: MemberBalance[] = [
+      { userId: "a", balance: 400 },
+      { userId: "b", balance: 250 },
+      { userId: "c", balance: 150 },
+      { userId: "d", balance: -300 },
+      { userId: "e", balance: -300 },
+      { userId: "f", balance: -200 },
+    ];
+    const { steps } = optimizeSettlementsWithSteps(balances);
+    for (const step of steps) {
+      expect(step.creditorRemainingAfter).toBe(step.creditorRemainingBefore - step.amount);
+      expect(step.debtorRemainingAfter).toBe(step.debtorRemainingBefore - step.amount);
+    }
+  });
+
+  it("returns no steps for an already-settled (all-zero) balance set", () => {
+    const { steps, transactions } = optimizeSettlementsWithSteps([
+      { userId: "a", balance: 0 },
+      { userId: "b", balance: 0 },
+    ]);
+    expect(steps).toEqual([]);
+    expect(transactions).toEqual([]);
+  });
+});
 
 describe("optimizeSettlements", () => {
   it("matches the worked example from the spec exactly", () => {

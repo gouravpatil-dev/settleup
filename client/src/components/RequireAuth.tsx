@@ -7,7 +7,7 @@ export function RequireAuth() {
   const location = useLocation();
 
   if (loading) {
-    return <LoadingState label="Checking session…" />;
+    return <LoadingState label="Checking your session…" />;
   }
 
   if (!user) {

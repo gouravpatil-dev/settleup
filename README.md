@@ -2,13 +2,13 @@
 
 A group expense-sharing and debt-settlement app. The core technical
 piece is the settlement optimizer, which turns a group's raw
-expense obligations into a reduced set of final payments — not yet
-built (that's Phase 4–5).
+expense obligations into a reduced set of final payments.
 
-**Status: Phase 8 (Optimization Explanation) complete.** The
-settlement algorithm is no longer a black box — there's now a
-step-by-step "Why this settlement?" view. See the scope note below
-for what's next.
+**Status: Phase 9 (Algorithm Visualizer) complete**, plus a
+stabilization and UI pass over everything built so far. Anyone can
+now try the settlement algorithm at `/algorithm` without an account.
+Next up: Phase 19 (demo mode), Phase 21 (deployment), and a light
+Phase 15 security pass.
 
 ## Stack
 
@@ -22,8 +22,6 @@ for what's next.
 settleup/
   client/   React + Vite frontend
   server/   Express + TypeScript backend
-  shared/   Types/schemas shared between client and server (not yet used)
-  tests/    Cross-cutting test suites (e.g. algorithm tests, once Phase 4/5 land)
 ```
 
 ## Local development
@@ -51,6 +49,122 @@ npm run build       # production build → client/dist
 
 The frontend calls the backend at `http://localhost:4000/api` by
 default; override with `VITE_API_URL` if needed.
+
+## What's built (Phase 9)
+
+- **Public algorithm visualizer** at `/algorithm` (no login). Enter
+  people and net balances (or load one of three examples, including
+  the spec's A +500 / B +100 / C −300 / D −300), and the page shows
+  four sections: people & balances with proportional bars, creditors
+  & debtors, the optimizer's matching decisions step by step with
+  running before/after balances, and the final transactions with a
+  before → after count.
+- **`POST /api/algorithm/optimize`**: public, stateless, no DB and no
+  auth. Deliberately not under `/api/groups`: it runs the pure
+  algorithm over made-up sample data, so it's safe to expose and
+  makes a shareable demo for anyone looking at the project.
+  Validates 2–30 people, unique non-empty names (max 20 chars), whole
+  numbers within ±1 crore, and that balances net to zero.
+- **No duplicated algorithm logic**: `optimizeSettlementsWithSteps()`
+  in `settlementOptimizer.ts` now produces the step trace for both
+  this endpoint and Phase 8's "Why this settlement?" explanation
+  (which previously had its own copy of the replay logic).
+- **Whole-number balance fix**: the visualizer works in whole rupees.
+  Balances used to go through `parseInt`, so typing `499.5` was
+  silently treated as `499`, and the "sums to zero" check disagreed
+  with what was on screen. Decimals are now flagged on the field and
+  block running, and the server returns "Balances must be whole
+  numbers" instead of zod's generic message.
+- **Animation restraint**: the only animation is a short staggered
+  fade-in of the matching steps, because the order of decisions is
+  the point of the page. It's switched off for users who ask for
+  reduced motion.
+- **Decision**: the demo uses names as ids (case-insensitive unique
+  on the client, exact unique on the server) and whole rupees rather
+  than paise, since it's about the algorithm's shape, not currency
+  precision.
+- Tests: 12 new server tests (5 for `optimizeSettlementsWithSteps`,
+  7 for the endpoint) and 10 new client tests for the page.
+- Verified live in a real browser (headless Chrome) against the real
+  server, logged out: decimal input is blocked, the spec example
+  produces C→A ₹300, D→A ₹200, D→B ₹100, and the request body the page
+  sends matches what the endpoint expects.
+
+## Stabilization and UI pass (alongside Phase 9)
+
+A full sweep for errors in Phases 1–8, then a redesign of how the app
+talks to the user.
+
+**Tooling and dependencies**
+- `npm ci` failed in `client/` because the lockfile was out of sync:
+  vitest 2 pulled in its own old vite/esbuild next to vite 8. Upgraded
+  vitest to 5 in both packages (it supports vite 8) and regenerated
+  both lockfiles. `npm ci` now works in both.
+- `npm audit` reports 0 vulnerabilities in both packages (was 11
+  server, 4 client). This needed react-router-dom 6 → 7 (no code
+  changes needed, same API), zod 3 → 4 on the server, and patched
+  express/body-parser.
+- `oxlint` reports 0 warnings (the auth context, avatar helpers and
+  effect-driven state were restructured to satisfy the React rules).
+
+**Server bugs fixed (each with a regression test)**
+- A malformed JSON body returned **500** instead of 400.
+- Validation errors always said "Invalid request data". The message
+  is now the first real problem (e.g. "Password must be at least 8
+  characters"), with every field's problems still in `details`.
+- An owner could remove a member who still owed or was owed money,
+  leaving a balance nobody could settle (settlements require
+  membership). Now refused with **409** until they're settled.
+- Logout's `clearCookie` didn't pass the same cookie attributes it was
+  set with, which browsers need to actually clear it.
+
+**Client bugs fixed**
+- Expense and settlement dates defaulted to the **UTC** date and were
+  frozen at page load, so in India they showed yesterday before
+  5:30 AM, and a tab left open overnight kept the old date.
+- Every refetch (adding a member, recording a payment) swapped the
+  whole page for a spinner and lost the scroll position. Data now
+  stays on screen while it reloads, and a slow old response can't
+  overwrite a newer one.
+- Visiting `/login` or `/register` while logged in showed the form
+  again instead of going to the app.
+- The Add expense button was a `<button>` inside a `<Link>` (invalid
+  HTML, two tab stops).
+- The payer defaulted to whoever joined the group first instead of
+  you.
+- A network failure showed the browser's raw "Failed to fetch", and a
+  500 could show server internals in development.
+- Custom request headers replaced the JSON content type instead of
+  merging with it.
+- "Why this settlement?" kept showing the old explanation after a
+  payment was recorded.
+- "Mark as paid" accepted more than the amount owed.
+
+**UI and feedback**
+- New design system in `index.css`: cards, primary/secondary/danger
+  buttons with loading spinners, focus rings, avatars with initials,
+  badges, skeleton loaders, and a responsive layout down to phone
+  width.
+- Toast confirmations for every action (group created, member added,
+  expense saved, payment recorded or undone, logged out).
+- In-app confirm dialogs (Esc cancels, focus starts on Cancel)
+  replace `window.confirm`, and now also guard removing a member and
+  undoing a payment, which previously happened on one click.
+- Dashboard shows what you're owed and what you owe across groups,
+  and each group card shows your balance in it.
+- Add expense: participant chips, a split-type selector, a live
+  per-person preview of each share (using the same largest-remainder
+  rounding as the server), sensible starting values for percent and
+  share splits, and a plain list of what's missing when you try to
+  save an incomplete form.
+- Balances: suggested payments load immediately (no extra
+  "Optimize" click), balance bars, a settled-up banner, and a
+  payment history with undo.
+- New SettleUp favicon (replacing the Vite default) and page
+  description.
+- Client tests went from 2 to 45: routing, the API wrapper, date,
+  currency and split helpers, Add expense, Balances, Group details
+  and the visualizer.
 
 ## What's built (Phase 6)
 
@@ -235,5 +349,7 @@ planned as an immediate next phase the way Phases 1–6 were.
   solver
 - No analytics, no CSV/PDF export, no receipt attachments
 - No deployment yet — see the scope note above for what's next
-- `npm audit` flags some vulnerabilities in transitive dev
-  dependencies — not yet triaged
+- The visualizer only runs the greedy optimizer; there's no
+  side-by-side with an exact solver
+- No demo data yet (Phase 19), so a new visitor has to register and
+  create a group to see the main app
