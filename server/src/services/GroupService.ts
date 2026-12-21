@@ -4,14 +4,17 @@ import { GroupMemberRepository } from "../repositories/GroupMemberRepository.js"
 import { UserRepository } from "../repositories/UserRepository.js";
 import { ForbiddenError, NotFoundError, ConflictError } from "../utils/AppError.js";
 import { requireGroupMembership } from "../utils/requireMembership.js";
+import { BalanceService } from "./BalanceService.js";
 import type { GroupMemberWithUser, PublicGroup } from "../types/domain.js";
 
 export class GroupService {
   private readonly groups: GroupRepository;
   private readonly members: GroupMemberRepository;
   private readonly users: UserRepository;
+  private readonly balances: BalanceService;
 
   constructor(db: Database.Database) {
+    this.balances = new BalanceService(db);
     this.groups = new GroupRepository(db);
     this.members = new GroupMemberRepository(db);
     this.users = new UserRepository(db);
@@ -82,6 +85,19 @@ export class GroupService {
 
     if (target.role === "owner" && this.members.countOwners(groupId) <= 1) {
       throw new ForbiddenError("Cannot remove the last owner of a group");
+    }
+
+    // Removing someone who still owes or is owed money would orphan
+    // their balance: it would still count in the group's totals, but
+    // nobody could record a settlement with them any more (settlements
+    // require membership). Make the group settle with them first.
+    const targetBalance = this.balances
+      .getGroupBalances(groupId, requesterId)
+      .find((b) => b.userId === targetUserId);
+    if (targetBalance && targetBalance.balance !== 0) {
+      throw new ConflictError(
+        "This member still has an unsettled balance. Settle up with them before removing them."
+      );
     }
 
     this.members.remove(groupId, targetUserId);

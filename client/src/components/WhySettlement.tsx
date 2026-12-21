@@ -1,93 +1,147 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { getSettlementExplanation } from "../services/balances";
-import { ErrorState } from "./ErrorState";
-import { ApiError } from "../services/api";
+import { errorMessage } from "../services/api";
+import { InlineError } from "./ErrorState";
 import { formatCurrency } from "../utils/currency";
 import type { SettlementExplanation } from "../types";
 
-export function WhySettlement({ groupId }: { groupId: string }) {
+/**
+ * Collapsible "Why this settlement?" panel. `version` should change
+ * whenever the group's balances change (e.g. after recording a payment)
+ * so a previously opened explanation doesn't go stale.
+ */
+export function WhySettlement({ groupId, version = 0 }: { groupId: string; version?: number }) {
   const [open, setOpen] = useState(false);
-  const [data, setData] = useState<SettlementExplanation | null>(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  // Results are tagged with the (group, version) they were fetched for,
+  // so a change in balances makes the cached explanation stale without
+  // having to reset state from an effect.
+  const key = `${groupId}:${version}`;
+  const [result, setResult] = useState<{
+    key: string;
+    data?: SettlementExplanation;
+    error?: string;
+  } | null>(null);
+  const resultKey = result?.key;
 
-  async function handleToggle() {
-    const next = !open;
-    setOpen(next);
-    if (next && !data) {
-      setLoading(true);
-      setError(null);
-      try {
-        const res = await getSettlementExplanation(groupId);
-        setData(res);
-      } catch (err) {
-        setError(err instanceof ApiError ? err.message : "Could not load the explanation");
-      } finally {
-        setLoading(false);
-      }
-    }
-  }
+  useEffect(() => {
+    if (!open || resultKey === key) return;
+    let cancelled = false;
+    getSettlementExplanation(groupId)
+      .then((data) => {
+        if (!cancelled) setResult({ key, data });
+      })
+      .catch((err) => {
+        if (!cancelled) setResult({ key, error: errorMessage(err, "Could not load the explanation") });
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [open, key, resultKey, groupId]);
+
+  const current = result?.key === key ? result : null;
+  const loading = open && !current;
+  const data = current?.data ?? null;
+  const error = current?.error ?? null;
 
   return (
-    <section className="why-settlement">
-      <button type="button" onClick={handleToggle} className="why-settlement-toggle">
-        {open ? "▾" : "▸"} Why this settlement?
+    <section className="card">
+      <button
+        type="button"
+        onClick={() => setOpen((o) => !o)}
+        className="why-settlement-toggle"
+        aria-expanded={open}
+      >
+        <span>💡 Why this settlement?</span>
+        <span className="muted" aria-hidden="true">
+          {open ? "▾" : "▸"}
+        </span>
       </button>
 
-      {open && loading && <p className="empty-state">Loading…</p>}
-      {open && error && <ErrorState message={error} />}
-
-      {open && data && (
+      {open && (
         <div className="why-settlement-body">
-          <p className="why-settlement-summary">
-            Before optimization: <strong>{data.rawObligationCount}</strong> outstanding
-            {data.rawObligationCount === 1 ? " obligation" : " obligations"} → After
-            optimization: <strong>{data.optimizedTransactionCount}</strong>
-            {data.optimizedTransactionCount === 1 ? " transaction" : " transactions"}
-          </p>
+          {loading && <p className="muted">Working it out…</p>}
+          {error && <InlineError message={error} />}
 
-          <div className="why-settlement-columns">
-            <div>
-              <h3>Creditors (owed money)</h3>
-              {data.creditors.length === 0 && <p className="empty-state">None</p>}
-              <ul>
-                {data.creditors.map((c) => (
-                  <li key={c.userId}>
-                    {c.name} — owed {formatCurrency(c.balance)}
-                  </li>
-                ))}
-              </ul>
-            </div>
-            <div>
-              <h3>Debtors (owe money)</h3>
-              {data.debtors.length === 0 && <p className="empty-state">None</p>}
-              <ul>
-                {data.debtors.map((d) => (
-                  <li key={d.userId}>
-                    {d.name} — owes {formatCurrency(Math.abs(d.balance))}
-                  </li>
-                ))}
-              </ul>
-            </div>
-          </div>
+          {data && (
+            <>
+              <div className="before-after">
+                <div className="stat-card">
+                  <span className="stat-label">Before</span>
+                  <span className="stat-value">{data.rawObligationCount}</span>
+                  <span className="small muted">
+                    individual {data.rawObligationCount === 1 ? "debt" : "debts"} from expenses
+                  </span>
+                </div>
+                <span className="arrow" aria-hidden="true">
+                  →
+                </span>
+                <div className="stat-card">
+                  <span className="stat-label">After</span>
+                  <span className="stat-value amount-positive">{data.optimizedTransactionCount}</span>
+                  <span className="small muted">
+                    {data.optimizedTransactionCount === 1 ? "payment" : "payments"} to settle everyone
+                  </span>
+                </div>
+              </div>
 
-          <h3>Matching decisions</h3>
-          {data.steps.length === 0 && (
-            <p className="empty-state">Nothing to match — everyone's already settled.</p>
-          )}
-          {data.steps.length > 0 && (
-            <ol className="why-settlement-steps">
-              {data.steps.map((step) => (
-                <li key={step.step}>
-                  <strong>{step.fromName}</strong> pays <strong>{step.toName}</strong>{" "}
-                  {formatCurrency(step.amount)} — {step.toName} was owed{" "}
-                  {formatCurrency(step.creditorRemainingBefore)}, now owed{" "}
-                  {formatCurrency(step.creditorRemainingAfter)}; {step.fromName} owed{" "}
-                  {formatCurrency(step.debtorRemainingBefore)}, now owes{" "}
-                  {formatCurrency(step.debtorRemainingAfter)}
-                </li>
-              ))}
-            </ol>
+              <div className="two-col">
+                <div>
+                  <h3>Owed money</h3>
+                  {data.creditors.length === 0 ? (
+                    <p className="small muted">Nobody</p>
+                  ) : (
+                    <ul>
+                      {data.creditors.map((c) => (
+                        <li key={c.userId}>
+                          {c.name} <span className="amount amount-positive">{formatCurrency(c.balance)}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+                <div>
+                  <h3>Owe money</h3>
+                  {data.debtors.length === 0 ? (
+                    <p className="small muted">Nobody</p>
+                  ) : (
+                    <ul>
+                      {data.debtors.map((d) => (
+                        <li key={d.userId}>
+                          {d.name}{" "}
+                          <span className="amount amount-negative">{formatCurrency(Math.abs(d.balance))}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+
+              <div>
+                <h3>How the payments were chosen</h3>
+                <p className="small muted" style={{ margin: "0.25rem 0 0.75rem" }}>
+                  Each step pairs whoever owes the most with whoever is owed the most, and pays as
+                  much as possible between them.
+                </p>
+                {data.steps.length === 0 ? (
+                  <p className="small muted">Nothing to match. Everyone's already settled.</p>
+                ) : (
+                  <ol className="steps">
+                    {data.steps.map((step) => (
+                      <li key={step.step}>
+                        <strong>{step.fromName}</strong> pays <strong>{step.toName}</strong>{" "}
+                        <span className="amount">{formatCurrency(step.amount)}</span>
+                        <div className="step-detail">
+                          {step.toName}: owed {formatCurrency(step.creditorRemainingBefore)} →{" "}
+                          {formatCurrency(step.creditorRemainingAfter)} · {step.fromName}: owes{" "}
+                          {formatCurrency(step.debtorRemainingBefore)} →{" "}
+                          {formatCurrency(step.debtorRemainingAfter)}
+                        </div>
+                      </li>
+                    ))}
+                  </ol>
+                )}
+              </div>
+            </>
           )}
         </div>
       )}

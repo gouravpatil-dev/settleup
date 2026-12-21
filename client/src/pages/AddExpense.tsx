@@ -1,119 +1,164 @@
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
+import { useAuth } from "../hooks/useAuth";
 import { useAsync } from "../hooks/useAsync";
+import { useToast } from "../hooks/useToast";
 import { listMembers } from "../services/groups";
 import { createExpense, type CreateExpenseParticipant } from "../services/expenses";
+import { errorMessage } from "../services/api";
 import { LoadingState } from "../components/LoadingState";
-import { ErrorState } from "../components/ErrorState";
-import { ApiError } from "../services/api";
+import { ErrorState, InlineError } from "../components/ErrorState";
+import { Avatar } from "../components/Avatar";
+import { SubmitButton } from "../components/SubmitButton";
 import { toMinorUnits, formatCurrency } from "../utils/currency";
+import { todayLocalIso } from "../utils/date";
+import { apportion } from "../utils/split";
 import type { SplitType } from "../types";
 
-const today = new Date().toISOString().slice(0, 10);
+const SPLIT_TYPES: Array<{ value: SplitType; label: string; hint: string }> = [
+  { value: "equal", label: "Equally", hint: "Everyone selected pays the same share." },
+  { value: "exact", label: "Exact", hint: "Type exactly how much each person owes." },
+  { value: "percentage", label: "Percent", hint: "Give each person a percentage; they must add up to 100%." },
+  { value: "shares", label: "Shares", hint: "e.g. 2 shares for a couple, 1 for everyone else." },
+];
+
+function parseNumber(value: string | undefined): number {
+  const n = parseFloat(value ?? "");
+  return Number.isFinite(n) ? n : 0;
+}
 
 export function AddExpense() {
   const { groupId } = useParams<{ groupId: string }>();
+  const { user } = useAuth();
+  const toast = useToast();
   const navigate = useNavigate();
-  const { data: membersData, loading, error } = useAsync(() => listMembers(groupId!), [groupId]);
+  const { data: membersData, loading, error, refetch } = useAsync(
+    () => listMembers(groupId!),
+    [groupId]
+  );
 
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState(""); // rupees, as typed
-  const [paidBy, setPaidBy] = useState("");
-  const [date, setDate] = useState(today);
+  const [paidByChoice, setPaidBy] = useState("");
+  const [date, setDate] = useState(() => todayLocalIso());
   const [category, setCategory] = useState("");
   const [splitType, setSplitType] = useState<SplitType>("equal");
-  const [participantIds, setParticipantIds] = useState<Set<string>>(new Set());
+  // null = "not touched yet", which means everyone is included.
+  const [participantChoice, setParticipantIds] = useState<Set<string> | null>(null);
   const [splitValues, setSplitValues] = useState<Record<string, string>>({});
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [triedSubmit, setTriedSubmit] = useState(false);
 
   const members = membersData?.members ?? [];
+  const participantIds = participantChoice ?? new Set(members.map((m) => m.userId));
+  // Payer defaults to *you* (by far the most common case) rather than
+  // whoever happened to join the group first.
+  const paidBy =
+    paidByChoice ||
+    (members.some((m) => m.userId === user?.id) ? user!.id : (members[0]?.userId ?? ""));
 
-  // Default to everyone selected, and the first member as payer, once members load.
-  useEffect(() => {
-    if (members.length > 0 && participantIds.size === 0) {
-      setParticipantIds(new Set(members.map((m) => m.userId)));
-    }
-    if (members.length > 0 && !paidBy) {
-      setPaidBy(members[0].userId);
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [members.length]);
-
-  const amountRupees = parseFloat(amount) || 0;
-  const selectedParticipants = members.filter((m) => participantIds.has(m.userId));
+  const amountRupees = parseNumber(amount);
+  const amountMinor = toMinorUnits(amountRupees);
+  const selected = members.filter((m) => participantIds.has(m.userId));
 
   function toggleParticipant(userId: string) {
-    setParticipantIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(userId)) {
-        next.delete(userId);
-      } else {
-        next.add(userId);
-      }
+    setParticipantIds(() => {
+      const next = new Set(participantIds);
+      if (next.has(userId)) next.delete(userId);
+      else next.add(userId);
       return next;
     });
   }
 
   function handleSplitTypeChange(next: SplitType) {
     setSplitType(next);
-    setSplitValues({});
+    // Sensible starting values so the user edits rather than fills from blank.
+    if (next === "shares") {
+      setSplitValues(Object.fromEntries(selected.map((m) => [m.userId, "1"])));
+    } else if (next === "percentage" && selected.length > 0) {
+      const each = apportion(10000, selected.map(() => 1)); // basis points
+      setSplitValues(Object.fromEntries(selected.map((m, i) => [m.userId, (each[i] / 100).toString()])));
+    } else {
+      setSplitValues({});
+    }
   }
 
-  // Live validation for exact/percentage split configs, so the user
-  // never has to guess why a split is invalid.
-  const splitValidation = useMemo(() => {
+  // Per-person preview + validity for the chosen split.
+  const split = (() => {
+    const values = selected.map((m) => parseNumber(splitValues[m.userId]));
+    if (splitType === "equal") {
+      return {
+        valid: selected.length > 0,
+        shares: apportion(amountMinor, selected.map(() => 1)),
+        message: selected.length > 0 ? "" : "Pick at least one person to split with",
+      };
+    }
     if (splitType === "exact") {
-      const sum = selectedParticipants.reduce(
-        (s, m) => s + (parseFloat(splitValues[m.userId]) || 0),
-        0
-      );
-      const diff = Math.round((amountRupees - sum) * 100) / 100;
-      return { sum, valid: Math.abs(diff) < 0.005, message: `Assigned ₹${sum.toFixed(2)} of ₹${amountRupees.toFixed(2)}` };
+      const assigned = values.reduce((s, v) => s + toMinorUnits(v), 0);
+      const left = amountMinor - assigned;
+      return {
+        valid: amountMinor > 0 && left === 0,
+        shares: values.map(toMinorUnits),
+        message:
+          left === 0
+            ? `All ${formatCurrency(amountMinor)} assigned`
+            : left > 0
+              ? `${formatCurrency(left)} left to assign`
+              : `${formatCurrency(-left)} over the total`,
+      };
     }
     if (splitType === "percentage") {
-      const sum = selectedParticipants.reduce(
-        (s, m) => s + (parseFloat(splitValues[m.userId]) || 0),
-        0
-      );
-      return { sum, valid: Math.abs(sum - 100) < 0.01, message: `${sum.toFixed(2)}% of 100%` };
+      const sum = values.reduce((s, v) => s + v, 0);
+      const ok = Math.abs(sum - 100) < 0.01 && values.every((v) => v > 0);
+      return {
+        valid: ok,
+        shares: apportion(amountMinor, values),
+        message: values.some((v) => v <= 0)
+          ? "Every selected person needs a percentage above 0"
+          : `${+sum.toFixed(2)}% of 100%${ok ? "" : ` (${+(100 - sum).toFixed(2)}% ${sum < 100 ? "left" : "too much"})`}`,
+      };
     }
-    if (splitType === "shares") {
-      const allPositive = selectedParticipants.every((m) => (parseInt(splitValues[m.userId], 10) || 0) > 0);
-      return { sum: 0, valid: selectedParticipants.length > 0 && allPositive, message: allPositive ? "Looks good" : "Every participant needs a positive share count" };
-    }
-    return { sum: 0, valid: true, message: "" };
-  }, [splitType, splitValues, selectedParticipants, amountRupees]);
+    const whole = values.every((v) => Number.isInteger(v) && v > 0);
+    return {
+      valid: selected.length > 0 && whole,
+      shares: whole ? apportion(amountMinor, values) : values.map(() => 0),
+      message: whole
+        ? `${values.reduce((s, v) => s + v, 0)} shares in total`
+        : "Every selected person needs a whole number of shares (1 or more)",
+    };
+  })();
 
-  const canSubmit =
-    description.trim().length > 0 &&
-    amountRupees > 0 &&
-    paidBy.length > 0 &&
-    selectedParticipants.length > 0 &&
-    splitValidation.valid &&
-    !submitting;
+  const problems: string[] = [];
+  if (!description.trim()) problems.push("Add a description");
+  if (amountMinor <= 0) problems.push("Enter an amount above ₹0");
+  if (selected.length === 0) problems.push("Pick at least one person to split with");
+  if (!split.valid && split.message && selected.length > 0) problems.push(split.message);
+
+  const canSubmit = problems.length === 0 && !!paidBy && !submitting;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
+    setTriedSubmit(true);
     if (!groupId || !canSubmit) return;
 
     let participants: CreateExpenseParticipant[];
     if (splitType === "equal") {
-      participants = selectedParticipants.map((m) => ({ userId: m.userId }));
+      participants = selected.map((m) => ({ userId: m.userId }));
     } else if (splitType === "exact") {
-      participants = selectedParticipants.map((m) => ({
+      participants = selected.map((m) => ({
         userId: m.userId,
-        amount: toMinorUnits(parseFloat(splitValues[m.userId]) || 0),
+        amount: toMinorUnits(parseNumber(splitValues[m.userId])),
       }));
     } else if (splitType === "percentage") {
-      participants = selectedParticipants.map((m) => ({
+      participants = selected.map((m) => ({
         userId: m.userId,
-        percentage: parseFloat(splitValues[m.userId]) || 0,
+        percentage: parseNumber(splitValues[m.userId]),
       }));
     } else {
-      participants = selectedParticipants.map((m) => ({
+      participants = selected.map((m) => ({
         userId: m.userId,
-        shares: parseInt(splitValues[m.userId], 10) || 0,
+        shares: parseInt(splitValues[m.userId] ?? "", 10) || 0,
       }));
     }
 
@@ -122,150 +167,209 @@ export function AddExpense() {
     try {
       const res = await createExpense(groupId, {
         description: description.trim(),
-        amount: toMinorUnits(amountRupees),
+        amount: amountMinor,
         paidBy,
         date,
         category: category.trim() || undefined,
         splitType,
         participants,
       });
-      navigate(`/groups/${groupId}/expenses/${res.expense.id}`);
+      toast.success(`Added "${res.expense.description}" (${formatCurrency(res.expense.amount)})`);
+      navigate(`/groups/${groupId}`);
     } catch (err) {
-      setSubmitError(err instanceof ApiError ? err.message : "Could not create the expense");
-    } finally {
+      setSubmitError(errorMessage(err, "Could not save the expense"));
       setSubmitting(false);
     }
   }
 
   if (loading) return <LoadingState label="Loading group members…" />;
-  if (error) return <ErrorState message={error} />;
+  if (error) return <ErrorState message={error} onRetry={refetch} />;
+
+  const payerName = members.find((m) => m.userId === paidBy)?.name ?? "—";
+  const activeType = SPLIT_TYPES.find((t) => t.value === splitType)!;
 
   return (
-    <div>
-      <p>
-        <Link to={`/groups/${groupId}`}>← Back to group</Link>
-      </p>
-      <h1>Add expense</h1>
+    <div className="page" style={{ maxWidth: 640 }}>
+      <Link to={`/groups/${groupId}`} className="back-link">
+        ← Back to group
+      </Link>
+      <div>
+        <h1>Add an expense</h1>
+        <p className="muted">Who paid, how much, and who it was for.</p>
+      </div>
 
-      <form className="expense-form" onSubmit={handleSubmit}>
-        <label>
-          Description
-          <input
-            type="text"
-            value={description}
-            onChange={(e) => setDescription(e.target.value)}
-            maxLength={200}
-            required
-          />
-        </label>
+      <form className="form" onSubmit={handleSubmit} noValidate>
+        <section className="card form">
+          <label className="field">
+            What was it for?
+            <input
+              type="text"
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+              maxLength={200}
+              placeholder="e.g. Dinner at Toit"
+              aria-invalid={triedSubmit && !description.trim()}
+              autoFocus
+            />
+          </label>
 
-        <label>
-          Amount (₹)
-          <input
-            type="number"
-            inputMode="decimal"
-            step="0.01"
-            min="0.01"
-            value={amount}
-            onChange={(e) => setAmount(e.target.value)}
-            required
-          />
-        </label>
-
-        <label>
-          Paid by
-          <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)} required>
-            {members.map((m) => (
-              <option key={m.userId} value={m.userId}>
-                {m.name}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label>
-          Date
-          <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
-        </label>
-
-        <label>
-          Category (optional)
-          <input type="text" value={category} onChange={(e) => setCategory(e.target.value)} maxLength={50} />
-        </label>
-
-        <fieldset>
-          <legend>Participants</legend>
-          {members.map((m) => (
-            <label key={m.userId} className="checkbox-row">
-              <input
-                type="checkbox"
-                checked={participantIds.has(m.userId)}
-                onChange={() => toggleParticipant(m.userId)}
-              />
-              {m.name}
-            </label>
-          ))}
-        </fieldset>
-
-        <fieldset>
-          <legend>Split type</legend>
-          {(["equal", "exact", "percentage", "shares"] as SplitType[]).map((type) => (
-            <label key={type} className="radio-row">
-              <input
-                type="radio"
-                name="splitType"
-                checked={splitType === type}
-                onChange={() => handleSplitTypeChange(type)}
-              />
-              {type[0].toUpperCase() + type.slice(1)}
-            </label>
-          ))}
-        </fieldset>
-
-        {splitType !== "equal" && selectedParticipants.length > 0 && (
-          <fieldset>
-            <legend>
-              {splitType === "exact" && "Exact amount per person (₹)"}
-              {splitType === "percentage" && "Percentage per person"}
-              {splitType === "shares" && "Shares per person"}
-            </legend>
-            {selectedParticipants.map((m) => (
-              <label key={m.userId} className="split-input-row">
-                {m.name}
+          <div className="field-row">
+            <label className="field">
+              Amount
+              <span className="input-prefix">
+                <span>₹</span>
                 <input
                   type="number"
                   inputMode="decimal"
-                  step={splitType === "shares" ? "1" : "0.01"}
-                  min="0"
-                  value={splitValues[m.userId] ?? ""}
-                  onChange={(e) =>
-                    setSplitValues((prev) => ({ ...prev, [m.userId]: e.target.value }))
-                  }
+                  step="0.01"
+                  min="0.01"
+                  value={amount}
+                  onChange={(e) => setAmount(e.target.value)}
+                  placeholder="0.00"
+                  aria-invalid={triedSubmit && amountMinor <= 0}
                 />
-              </label>
-            ))}
-            <p className={splitValidation.valid ? "validation-ok" : "validation-error"}>
-              {splitValidation.message}
-            </p>
-          </fieldset>
-        )}
+              </span>
+            </label>
+            <label className="field">
+              Paid by
+              <select value={paidBy} onChange={(e) => setPaidBy(e.target.value)}>
+                {members.map((m) => (
+                  <option key={m.userId} value={m.userId}>
+                    {m.userId === user?.id ? `${m.name} (you)` : m.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          </div>
 
-        <section className="expense-review">
-          <h2>Review</h2>
-          <p>
-            <strong>{description || "(no description)"}</strong> — {formatCurrency(toMinorUnits(amountRupees))}
-          </p>
-          <p>
-            Paid by {members.find((m) => m.userId === paidBy)?.name ?? "—"}, split {splitType} across{" "}
-            {selectedParticipants.length} {selectedParticipants.length === 1 ? "person" : "people"}
-          </p>
+          <div className="field-row">
+            <label className="field">
+              Date
+              <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
+            </label>
+            <label className="field">
+              Category (optional)
+              <input
+                type="text"
+                value={category}
+                onChange={(e) => setCategory(e.target.value)}
+                maxLength={50}
+                placeholder="Food, travel, rent…"
+              />
+            </label>
+          </div>
         </section>
 
-        {submitError && <ErrorState message={submitError} />}
+        <section className="card form">
+          <div className="card-header" style={{ marginBottom: 0 }}>
+            <h2>Split between</h2>
+            <button
+              type="button"
+              className="btn-ghost btn-sm"
+              onClick={() =>
+                setParticipantIds(
+                  selected.length === members.length ? new Set() : new Set(members.map((m) => m.userId))
+                )
+              }
+            >
+              {selected.length === members.length ? "Clear all" : "Select all"}
+            </button>
+          </div>
+          <div className="chip-grid">
+            {members.map((m) => {
+              const on = participantIds.has(m.userId);
+              return (
+                <label key={m.userId} className={`chip${on ? " selected" : ""}`}>
+                  <input type="checkbox" checked={on} onChange={() => toggleParticipant(m.userId)} />
+                  <Avatar name={m.name} seed={m.userId} size="sm" />
+                  {m.name}
+                </label>
+              );
+            })}
+          </div>
 
-        <button type="submit" disabled={!canSubmit}>
-          {submitting ? "Creating…" : "Add expense"}
-        </button>
+          <div className="field">
+            How should it be split?
+            <div className="segmented" role="radiogroup" aria-label="Split type">
+              {SPLIT_TYPES.map((t) => (
+                <label key={t.value}>
+                  <input
+                    type="radio"
+                    name="splitType"
+                    value={t.value}
+                    checked={splitType === t.value}
+                    onChange={() => handleSplitTypeChange(t.value)}
+                  />
+                  <span>{t.label}</span>
+                </label>
+              ))}
+            </div>
+            <span className="field-hint">{activeType.hint}</span>
+          </div>
+
+          {selected.length > 0 && (
+            <div className="split-rows">
+              {selected.map((m, i) => (
+                <div key={m.userId} className="split-row">
+                  <span style={{ display: "flex", alignItems: "center", gap: "0.5rem" }}>
+                    <Avatar name={m.name} seed={m.userId} size="sm" />
+                    {m.name}
+                  </span>
+                  {splitType === "equal" ? (
+                    <span />
+                  ) : (
+                    <span className={splitType === "exact" ? "input-prefix" : undefined}>
+                      {splitType === "exact" && <span>₹</span>}
+                      <input
+                        type="number"
+                        inputMode="decimal"
+                        step={splitType === "shares" ? "1" : "0.01"}
+                        min="0"
+                        aria-label={`${m.name}'s ${splitType === "exact" ? "amount" : splitType === "percentage" ? "percentage" : "shares"}`}
+                        value={splitValues[m.userId] ?? ""}
+                        placeholder={splitType === "percentage" ? "%" : "0"}
+                        onChange={(e) =>
+                          setSplitValues((prev) => ({ ...prev, [m.userId]: e.target.value }))
+                        }
+                      />
+                    </span>
+                  )}
+                  <span className="share-preview">{formatCurrency(split.shares[i] ?? 0)}</span>
+                </div>
+              ))}
+            </div>
+          )}
+
+          {splitType !== "equal" && split.message && (
+            <p className={split.valid ? "validation-ok" : "validation-error"}>
+              {split.valid ? "✓" : "•"} {split.message}
+            </p>
+          )}
+        </section>
+
+        <section className="expense-review" aria-live="polite">
+          <strong>
+            {description.trim() || "Untitled expense"} · {formatCurrency(amountMinor)}
+          </strong>
+          <span className="small muted">
+            {payerName} paid, split {activeType.label.toLowerCase()} between {selected.length}{" "}
+            {selected.length === 1 ? "person" : "people"}.
+          </span>
+        </section>
+
+        {triedSubmit && problems.length > 0 && (
+          <InlineError message={`Before saving: ${problems.join(" · ")}`} />
+        )}
+        {submitError && <InlineError message={submitError} />}
+
+        <div className="page-actions">
+          <SubmitButton busy={submitting} busyLabel="Saving…" disabled={submitting}>
+            Save expense
+          </SubmitButton>
+          <Link to={`/groups/${groupId}`} className="btn btn-ghost">
+            Cancel
+          </Link>
+        </div>
       </form>
     </div>
   );
