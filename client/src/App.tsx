@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route } from "react-router-dom";
 import { AuthProvider } from "./context/AuthProvider";
 import { ToastProvider } from "./context/ToastProvider";
 import { ConfirmProvider } from "./context/ConfirmProvider";
+import { RealtimeProvider } from "./context/RealtimeProvider";
 import { AppLayout } from "./components/AppLayout";
 import { RequireAuth } from "./components/RequireAuth";
 import { Login } from "./pages/Login";
@@ -21,27 +22,29 @@ export function App() {
     <BrowserRouter>
       <AuthProvider>
         <ToastProvider>
-          <ConfirmProvider>
-            <Routes>
-              <Route path="/login" element={<Login />} />
-              <Route path="/register" element={<Register />} />
+          <RealtimeProvider>
+            <ConfirmProvider>
+              <Routes>
+                <Route path="/login" element={<Login />} />
+                <Route path="/register" element={<Register />} />
 
-              <Route element={<AppLayout />}>
-                {/* Public: a shareable demo of the algorithm, no account needed. */}
-                <Route path="/algorithm" element={<AlgorithmVisualizer />} />
-                <Route element={<RequireAuth />}>
-                  <Route path="/" element={<Dashboard />} />
-                  <Route path="/groups" element={<Groups />} />
-                  <Route path="/groups/:groupId" element={<GroupDetails />} />
-                  <Route path="/groups/:groupId/expenses/new" element={<AddExpense />} />
-                  <Route path="/groups/:groupId/expenses/:expenseId" element={<ExpenseDetails />} />
-                  <Route path="/groups/:groupId/balances" element={<Balances />} />
-                  <Route path="/groups/:groupId/analytics" element={<Analytics />} />
+                <Route element={<AppLayout />}>
+                  {/* Public: a shareable demo of the algorithm, no account needed. */}
+                  <Route path="/algorithm" element={<AlgorithmVisualizer />} />
+                  <Route element={<RequireAuth />}>
+                    <Route path="/" element={<Dashboard />} />
+                    <Route path="/groups" element={<Groups />} />
+                    <Route path="/groups/:groupId" element={<GroupDetails />} />
+                    <Route path="/groups/:groupId/expenses/new" element={<AddExpense />} />
+                    <Route path="/groups/:groupId/expenses/:expenseId" element={<ExpenseDetails />} />
+                    <Route path="/groups/:groupId/balances" element={<Balances />} />
+                    <Route path="/groups/:groupId/analytics" element={<Analytics />} />
+                  </Route>
+                  <Route path="*" element={<NotFound />} />
                 </Route>
-                <Route path="*" element={<NotFound />} />
-              </Route>
-            </Routes>
-          </ConfirmProvider>
+              </Routes>
+            </ConfirmProvider>
+          </RealtimeProvider>
         </ToastProvider>
       </AuthProvider>
     </BrowserRouter>

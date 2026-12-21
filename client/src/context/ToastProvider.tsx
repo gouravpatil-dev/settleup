@@ -43,6 +43,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
     () => ({
       success: (message: string) => push("success", message),
       error: (message: string) => push("error", message),
+      info: (message: string) => push("info", message),
     }),
     [push]
   );
@@ -54,7 +55,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((t) => (
           <div key={t.id} className={`toast toast-${t.kind}`}>
             <span className="toast-icon" aria-hidden="true">
-              {t.kind === "success" ? "✓" : "!"}
+              {t.kind === "success" ? "✓" : t.kind === "info" ? "●" : "!"}
             </span>
             <span className="toast-message">{t.message}</span>
             <button type="button" onClick={() => dismiss(t.id)} aria-label="Dismiss">

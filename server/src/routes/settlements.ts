@@ -4,6 +4,8 @@ import { getDb } from "../db/connection.js";
 import { validate } from "../middleware/validate.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 import { groupIdParamsSchema } from "../schemas/groupSchemas.js";
+import { publishActivity } from "../realtime/publishActivity.js";
+import type { PublicSettlement } from "../types/domain.js";
 import { recordSettlementSchema, settlementIdParamsSchema } from "../schemas/settlementSchemas.js";
 
 // mergeParams: true so this router can read :groupId from the parent
@@ -55,6 +57,10 @@ settlementsRouter.post(
       req.body
     );
     res.status(201).json({ settlement });
+    publishActivity(req, req.params.groupId, {
+      type: "settlement.recorded",
+      settlement: settlementSummary(settlement),
+    });
   })
 );
 
@@ -63,7 +69,24 @@ settlementsRouter.delete(
   validate(settlementIdParamsSchema, "params"),
   asyncHandler(async (req, res) => {
     const settlementService = new SettlementService(getDb());
-    settlementService.deleteSettlement(req.params.groupId, req.user!.id, req.params.settlementId);
+    const removed = settlementService.deleteSettlement(
+      req.params.groupId,
+      req.user!.id,
+      req.params.settlementId
+    );
     res.status(204).send();
+    publishActivity(req, req.params.groupId, {
+      type: "settlement.deleted",
+      settlement: settlementSummary(removed),
+    });
   })
 );
+
+function settlementSummary(s: PublicSettlement) {
+  return {
+    id: s.id,
+    fromName: s.fromName ?? "Former member",
+    toName: s.toName ?? "Former member",
+    amount: s.amount,
+  };
+}
