@@ -142,3 +142,37 @@ describe("POST /api/auth/logout", () => {
     expect(meRes.status).toBe(401);
   });
 });
+
+describe("Request validation and parsing", () => {
+  it("returns 400 (not 500) for a malformed JSON body (regression)", async () => {
+    const res = await request(app)
+      .post("/api/auth/login")
+      .set("Content-Type", "application/json")
+      .send('{"email": "broken@example.com",');
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toBe("Request body is not valid JSON");
+  });
+
+  it("puts the first field problem in the error message so the UI can show it", async () => {
+    const res = await request(app).post("/api/auth/register").send({
+      email: "short-pass@example.com",
+      name: "Short Pass",
+      password: "abc",
+    });
+    expect(res.status).toBe(400);
+    expect(res.body.error.message).toBe("Password must be at least 8 characters");
+    expect(res.body.error.details.password).toContain("Password must be at least 8 characters");
+  });
+
+  it("treats email addresses case-insensitively at login", async () => {
+    await request(app).post("/api/auth/register").send({
+      email: "Mixed.Case@Example.com",
+      name: "Mixed Case",
+      password: "correct-horse-battery",
+    });
+    const res = await request(app)
+      .post("/api/auth/login")
+      .send({ email: "mixed.case@example.com", password: "correct-horse-battery" });
+    expect(res.status).toBe(200);
+  });
+});

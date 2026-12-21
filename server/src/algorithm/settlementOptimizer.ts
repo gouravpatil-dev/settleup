@@ -71,3 +71,57 @@ export function optimizeSettlements(balances: MemberBalance[]): SettlementTransa
 function byBalanceDescThenId(a: { balance: number; userId: string }, b: { balance: number; userId: string }) {
   return b.balance - a.balance || a.userId.localeCompare(b.userId);
 }
+
+export interface SettlementStep extends SettlementTransaction {
+  step: number;
+  /** Creditor's remaining amount owed to them, before/after this step. */
+  creditorRemainingBefore: number;
+  creditorRemainingAfter: number;
+  /** Debtor's remaining amount owed by them, before/after this step. */
+  debtorRemainingBefore: number;
+  debtorRemainingAfter: number;
+}
+
+/**
+ * Same result as optimizeSettlements(), plus a step-by-step trace for
+ * explaining the matching decisions (Phase 8's "Why this settlement?"
+ * and Phase 9's algorithm visualizer both need this same trace, so it
+ * lives here once rather than being reconstructed in each caller).
+ *
+ * Replays the already-deterministic transaction list in order rather
+ * than re-implementing the matching logic — the optimizer is still
+ * the single source of truth for *which* transactions happen.
+ */
+export function optimizeSettlementsWithSteps(balances: MemberBalance[]): {
+  transactions: SettlementTransaction[];
+  steps: SettlementStep[];
+} {
+  const transactions = optimizeSettlements(balances);
+
+  const creditorRemaining = new Map(
+    balances.filter((b) => b.balance > 0).map((b) => [b.userId, b.balance])
+  );
+  const debtorRemaining = new Map(
+    balances.filter((b) => b.balance < 0).map((b) => [b.userId, -b.balance])
+  );
+
+  const steps: SettlementStep[] = transactions.map((tx, i) => {
+    const creditorRemainingBefore = creditorRemaining.get(tx.to) ?? 0;
+    const debtorRemainingBefore = debtorRemaining.get(tx.from) ?? 0;
+    const creditorRemainingAfter = creditorRemainingBefore - tx.amount;
+    const debtorRemainingAfter = debtorRemainingBefore - tx.amount;
+    creditorRemaining.set(tx.to, creditorRemainingAfter);
+    debtorRemaining.set(tx.from, debtorRemainingAfter);
+
+    return {
+      ...tx,
+      step: i + 1,
+      creditorRemainingBefore,
+      creditorRemainingAfter,
+      debtorRemainingBefore,
+      debtorRemainingAfter,
+    };
+  });
+
+  return { transactions, steps };
+}

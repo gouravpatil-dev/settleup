@@ -10,13 +10,14 @@ import { env } from "../config/env.js";
 
 export const authRouter = Router();
 
+const baseCookieOptions = {
+  httpOnly: true,
+  sameSite: "lax" as const,
+  secure: env.NODE_ENV === "production",
+};
+
 function cookieOptions(expiresAt: string) {
-  return {
-    httpOnly: true,
-    sameSite: "lax" as const,
-    secure: env.NODE_ENV === "production",
-    expires: new Date(expiresAt),
-  };
+  return { ...baseCookieOptions, expires: new Date(expiresAt) };
 }
 
 authRouter.post(
@@ -47,7 +48,9 @@ authRouter.post("/logout", (req, res) => {
     const authService = new AuthService(getDb());
     authService.logout(sessionId);
   }
-  res.clearCookie(SESSION_COOKIE_NAME);
+  // Browsers only clear a cookie when the attributes match the ones it
+  // was set with, so reuse them here.
+  res.clearCookie(SESSION_COOKIE_NAME, baseCookieOptions);
   res.status(204).send();
 });
 

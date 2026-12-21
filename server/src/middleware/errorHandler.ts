@@ -24,6 +24,14 @@ export function errorHandler(
     return;
   }
 
+  // express.json() rejects a malformed body with a SyntaxError carrying
+  // status 400 / type "entity.parse.failed". That's the client's
+  // mistake, not ours, so answer 400 instead of a misleading 500.
+  if (isBodyParseError(err)) {
+    res.status(400).json({ error: { message: "Request body is not valid JSON" } });
+    return;
+  }
+
   // Unexpected error — log full detail server-side, never expose it.
   console.error("Unhandled error:", err);
 
@@ -35,6 +43,14 @@ export function errorHandler(
         : {}),
     },
   });
+}
+
+function isBodyParseError(err: unknown): boolean {
+  return (
+    typeof err === "object" &&
+    err !== null &&
+    (err as { type?: unknown }).type === "entity.parse.failed"
+  );
 }
 
 export function notFoundHandler(req: Request, res: Response): void {

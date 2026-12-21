@@ -95,3 +95,22 @@ export interface SettlementExplanation {
   debtors: MemberBalance[];
   steps: SettlementExplanationStep[];
 }
+
+export interface AlgorithmDemoStep {
+  from: string;
+  to: string;
+  amount: number;
+  step: number;
+  creditorRemainingBefore: number;
+  creditorRemainingAfter: number;
+  debtorRemainingBefore: number;
+  debtorRemainingAfter: number;
+}
+
+export interface AlgorithmDemoResult {
+  balances: Array<{ id: string; balance: number }>;
+  creditors: Array<{ id: string; balance: number }>;
+  debtors: Array<{ id: string; balance: number }>;
+  transactions: Array<{ from: string; to: string; amount: number }>;
+  steps: AlgorithmDemoStep[];
+}
