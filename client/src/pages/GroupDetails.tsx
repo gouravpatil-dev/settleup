@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useAsync } from "../hooks/useAsync";
+import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import { useToast } from "../hooks/useToast";
 import { useConfirm } from "../hooks/useConfirm";
 import { getGroup, listMembers, addMember, removeMember, deleteGroup } from "../services/groups";
@@ -40,6 +41,7 @@ export function GroupDetails() {
   const confirm = useConfirm();
   const navigate = useNavigate();
   const { data, loading, error, refetch } = useAsync(() => fetchGroupDetails(groupId!), [groupId]);
+  useLiveRefresh(refetch, groupId);
 
   const [memberEmail, setMemberEmail] = useState("");
   const [addingMember, setAddingMember] = useState(false);
