@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useAsync } from "../hooks/useAsync";
+import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import { getGroup } from "../services/groups";
 import { getGroupAnalytics } from "../services/analytics";
 import { LoadingState } from "../components/LoadingState";
@@ -228,6 +229,7 @@ export function Analytics() {
     () => fetchAnalyticsPageData(groupId!),
     [groupId],
   );
+  useLiveRefresh(refetch, groupId);
 
   if (loading) return <LoadingState label="Crunching the numbers…" />;
   if (error) return <ErrorState message={error} onRetry={refetch} />;

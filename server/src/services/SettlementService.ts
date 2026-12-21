@@ -183,7 +183,7 @@ export class SettlementService {
 
   /** "Mark as unpaid" — undoes a previously recorded settlement. Only the
    *  person who recorded it or the group owner can undo it. */
-  deleteSettlement(groupId: string, requesterId: string, settlementId: string): void {
+  deleteSettlement(groupId: string, requesterId: string, settlementId: string): PublicSettlement {
     requireGroupMembership(this.members, groupId, requesterId);
 
     const settlement = this.settlements.findById(settlementId);
@@ -198,6 +198,9 @@ export class SettlementService {
       throw new ForbiddenError("Only the person who recorded this settlement or the group owner can undo it");
     }
 
+    // Built before deleting so the caller can say what was undone.
+    const removed = this.toPublic(settlement);
     this.settlements.delete(settlementId);
+    return removed;
   }
 }

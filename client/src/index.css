@@ -746,6 +746,15 @@ input[type="radio"] {
   background: var(--color-danger-hover);
 }
 
+/* Another member's change arriving live (Phase 11). */
+.toast-info {
+  background: #1e1b4b;
+}
+
+.toast-info .toast-icon {
+  color: #a5b4fc;
+}
+
 .toast-icon {
   display: inline-grid;
   place-items: center;
@@ -1330,7 +1339,82 @@ a.list-item:hover {
   }
 }
 
+/* ---------- Live updates (Phase 11) ---------- */
+
+.live-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.2rem 0.55rem;
+  border-radius: 999px;
+  border: 1px solid var(--color-border);
+  background: var(--color-surface);
+  color: var(--color-text-muted);
+  font-size: 0.78rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.live-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #94a3b8;
+}
+
+.live-live {
+  border-color: var(--color-success-border);
+  background: var(--color-success-soft);
+  color: #047857;
+}
+
+.live-live .live-dot {
+  background: var(--color-success);
+  animation: livePulse 2.4s ease-in-out infinite;
+}
+
+.live-reconnecting {
+  border-color: var(--color-warning-border);
+  background: var(--color-warning-soft);
+  color: #92400e;
+}
+
+.live-reconnecting .live-dot {
+  background: #d97706;
+}
+
+@keyframes livePulse {
+  0%,
+  100% {
+    box-shadow: 0 0 0 0 rgb(5 150 105 / 0.45);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgb(5 150 105 / 0);
+  }
+}
+
+@media (max-width: 640px) {
+  /* Dot only on phones; the text stays for screen readers. */
+  .live-text {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+
+  .live-indicator {
+    gap: 0;
+    padding: 0.35rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
+  .live-live .live-dot {
+    animation: none;
+  }
+
   .demo-step {
     opacity: 1;
     transform: none;

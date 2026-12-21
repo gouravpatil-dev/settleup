@@ -3,6 +3,7 @@ import { useAuth } from "../hooks/useAuth";
 import { useToast } from "../hooks/useToast";
 import { Avatar } from "./Avatar";
 import { BrandMark } from "./BrandMark";
+import { LiveIndicator } from "./LiveIndicator";
 
 const linkClass = ({ isActive }: { isActive: boolean }) => (isActive ? "active" : "");
 
@@ -44,6 +45,7 @@ export function NavBar() {
       <div className="navbar-spacer" />
       {user ? (
         <div className="navbar-user">
+          <LiveIndicator />
           <Avatar name={user.name} seed={user.id} size="sm" />
           <span className="user-name">{user.name}</span>
           <button type="button" className="btn-sm" onClick={handleLogout}>

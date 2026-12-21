@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useAsync } from "../hooks/useAsync";
+import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import { useToast } from "../hooks/useToast";
 import { useConfirm } from "../hooks/useConfirm";
 import {
@@ -60,6 +61,11 @@ export function Balances() {
   const [markError, setMarkError] = useState<string | null>(null);
   const [undoingId, setUndoingId] = useState<string | null>(null);
   const [version, setVersion] = useState(0);
+  // Bumping version also reloads the "Why this settlement?" panel.
+  useLiveRefresh(() => {
+    setVersion((v) => v + 1);
+    return refetch();
+  }, groupId);
 
   if (loading) return <LoadingState label="Loading balances…" />;
   if (error) return <ErrorState message={error} onRetry={refetch} />;

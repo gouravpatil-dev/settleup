@@ -7,6 +7,7 @@ import { requireAuth } from "../middleware/requireAuth.js";
 import { registerSchema, loginSchema } from "../schemas/authSchemas.js";
 import { SESSION_COOKIE_NAME } from "../config/constants.js";
 import { env } from "../config/env.js";
+import { realtimeBus } from "../realtime/groupEvents.js";
 
 export const authRouter = Router();
 
@@ -47,6 +48,7 @@ authRouter.post("/logout", (req, res) => {
   if (sessionId) {
     const authService = new AuthService(getDb());
     authService.logout(sessionId);
+    realtimeBus.publishSessionEnded(sessionId);
   }
   // Browsers only clear a cookie when the attributes match the ones it
   // was set with, so reuse them here.

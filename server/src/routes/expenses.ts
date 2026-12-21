@@ -4,6 +4,7 @@ import { getDb } from "../db/connection.js";
 import { validate } from "../middleware/validate.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 import { createExpenseSchema, expenseIdParamsSchema } from "../schemas/expenseSchemas.js";
+import { publishActivity } from "../realtime/publishActivity.js";
 import { groupIdParamsSchema } from "../schemas/groupSchemas.js";
 
 // mergeParams: true so this router can read :groupId from the parent
@@ -24,6 +25,15 @@ expensesRouter.post(
     });
 
     res.status(201).json({ expense });
+    publishActivity(req, req.params.groupId, {
+      type: "expense.created",
+      expense: {
+        id: expense.id,
+        description: expense.description,
+        amount: expense.amount,
+        currency: expense.currency,
+      },
+    });
   })
 );
 

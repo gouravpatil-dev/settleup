@@ -1,5 +1,6 @@
 import { Link, useParams } from "react-router-dom";
 import { useAsync } from "../hooks/useAsync";
+import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import { getExpense } from "../services/expenses";
 import { listMembers } from "../services/groups";
 import { LoadingState } from "../components/LoadingState";
@@ -29,6 +30,7 @@ export function ExpenseDetails() {
     () => fetchExpenseDetails(groupId!, expenseId!),
     [groupId, expenseId]
   );
+  useLiveRefresh(refetch, groupId);
 
   if (loading) return <LoadingState label="Loading expense…" />;
   if (error) return <ErrorState message={error} onRetry={refetch} />;

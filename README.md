@@ -4,16 +4,18 @@ A group expense-sharing and debt-settlement app. The core technical
 piece is the settlement optimizer, which turns a group's raw
 expense obligations into a reduced set of final payments.
 
-**Status: Phase 10 (Analytics) complete.** Every group now has an
-analytics page showing where its money went: totals, spending by
-month, by category, and who paid versus who consumed what. The plan
-is to build the remaining phases in order (11 through 22), with demo
-mode (Phase 19) and deployment (Phase 21) in their normal place.
+**Status: Phase 11 (Real-time updates) complete.** Changes one member
+makes (a new expense, a payment, someone joining or leaving) now show
+up on everyone else's open pages within a second, with a short
+notification, over Socket.IO. The plan is to build the remaining
+phases in order (12 through 22), with demo mode (Phase 19) and
+deployment (Phase 21) in their normal place.
 
 ## Stack
 
 - **Backend:** Node.js, Express, TypeScript, SQLite (`better-sqlite3`)
 - **Frontend:** React, Vite, TypeScript, React Router
+- **Real-time:** Socket.IO (same server and port as the REST API)
 - **Testing:** Vitest (both server and client)
 
 ## Project layout
@@ -49,6 +51,90 @@ npm run build       # production build → client/dist
 
 The frontend calls the backend at `http://localhost:4000/api` by
 default; override with `VITE_API_URL` if needed.
+
+## What's built (Phase 11)
+
+The original plan's text is lost; the surviving notes list
+"real-time/Socket.IO" right after analytics, so Phase 11 is real-time
+updates. The scope below is a design decision.
+
+- **One Socket.IO server on the same port as the API**
+  (`server/src/realtime/socketServer.ts`, attached in `index.ts`).
+  No separate service, so deployment stays one process.
+- **Auth reuses the session cookie.** The handshake is refused without
+  a valid session ("Not authenticated" / "Session expired or invalid"),
+  the same rule as `requireAuth`. Logging out disconnects every socket
+  opened with that session (other sessions of the same user stay
+  connected), and a socket is closed when its session expires.
+- **Events are notifications, not data.** After a write succeeds, the
+  route publishes a small event (`group:activity`): type, group id and
+  name, who did it, and a one-line summary (expense description and
+  amount, payment from/to/amount, or the member's name). Clients then
+  refetch over the normal REST endpoints, so authorization and all the
+  maths stay in one place and nothing is computed twice.
+  Event types: `expense.created`, `settlement.recorded`,
+  `settlement.deleted`, `member.added`, `member.removed`,
+  `group.renamed`, `group.deleted`.
+- **Who receives an event is decided on the server at send time.**
+  Every socket joins a private per-user room; an event goes to the
+  rooms of the group's *current* members. There's no "subscribe to
+  group X" call from the client that would need its own membership
+  check, and a removed member stops receiving that group's events
+  immediately. The person removed, and every member of a deleted group,
+  are told explicitly so their open tabs can react.
+- **A decoupled event bus** (`server/src/realtime/groupEvents.ts`):
+  routes publish to an in-process bus that knows nothing about
+  Socket.IO. Publishing is fire-and-forget: if delivering a
+  notification fails, the write that triggered it still succeeds
+  (tested). A failed write publishes nothing.
+- `DELETE /settlements/:id` now returns the removed settlement from
+  the service (the HTTP response is still 204), so "undid Bob's ₹500
+  payment" can name the amount.
+- **Client:**
+  - `RealtimeProvider` opens one connection per logged-in tab and
+    closes it on logout.
+  - `useLiveRefresh(refetch, groupId?)` is used by the dashboard,
+    group list, group page, add-expense form, expense page, balances
+    and analytics. Bursts of events cause a single refetch (300 ms
+    debounce), and the existing `useAsync` keeps the old data on screen
+    while it reloads, so nothing flashes.
+  - If you're looking at a group and get removed from it, or it's
+    deleted, you're taken to your group list with a note saying why,
+    instead of being left on a page that now 404s.
+  - Changes made by **other people** show a toast written from your
+    point of view ("Alice added “Dinner” (₹1,200.00) in Goa trip",
+    "Alice removed you from Goa trip"). Your own changes don't, since
+    the page you made them on already confirmed them, but your other
+    tabs still refresh.
+  - A **Live** badge in the nav bar shows the connection state
+    (Live / Connecting… / Reconnecting…). On phones it's just the dot,
+    with the label kept for screen readers. When a dropped connection
+    comes back, every open page refetches, because events sent while
+    offline aren't replayed.
+  - Duplicate deliveries (same event id) are ignored.
+- **Tests:** 17 new server tests (158 total): handshake with no cookie,
+  a bad session and a good one; an expense reaching members but not an
+  outsider; a failed write publishing nothing; recorded and undone
+  payments; the added member being told; a removed member being told
+  and then getting nothing more; renames; deletes reaching former
+  members; the internal recipient list never reaching clients; a
+  failing listener not breaking the write; logout disconnecting only
+  that session; and cookie parsing. 19 new client tests (73 total),
+  using a fake socket: message wording, the socket URL, no connection
+  when logged out, the Live badge, a live expense with toast, no toast
+  for your own changes, ignoring other groups, debouncing, duplicate
+  delivery, being redirected when removed, staying put when someone
+  else is removed, Reconnecting… and catch-up, the badge hiding when
+  the server ends the session, the dashboard refreshing, and logout
+  closing the connection.
+- Verified live: real server plus Vite dev server, two users logged
+  in from separate headless Chrome sessions. Bob's group page showed
+  Alice's new expense and the toast about 30 ms after her request
+  returned, his balances page updated after she recorded a payment,
+  logging out in one of Bob's tabs left his other tab live, and when
+  Alice deleted the group Bob's analytics page sent him to his group
+  list with "Alice Demo deleted Goa trip". Checked at desktop and
+  phone widths.
 
 ## What's built (Phase 10)
 
@@ -417,3 +503,11 @@ written down in that phase's section below.
   side-by-side with an exact solver
 - No demo data yet (Phase 19), so a new visitor has to register and
   create a group to see the main app
+- Live updates are in-process: with more than one server instance,
+  each would only notify its own sockets. Fine for a single instance
+  (the Render plan); scaling out would need the Socket.IO Redis adapter
+- Events sent while a tab was disconnected aren't replayed. The tab
+  refetches everything when it reconnects instead, so data is correct
+  but the toasts for what happened meanwhile are skipped
+- There's no activity feed/history page yet; notifications are only
+  the live toasts
