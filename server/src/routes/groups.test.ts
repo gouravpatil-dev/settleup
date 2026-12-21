@@ -196,4 +196,47 @@ describe("Group creation, ownership, and access control", () => {
 
     expect(res.status).toBe(403);
   });
+  it("refuses to remove a member who still has an unsettled balance (regression: orphaned balances)", async () => {
+    const owner = await registerUser("owed-owner@example.com", "Owed Owner");
+    const debtor = await registerUser("debtor-member@example.com", "Debtor Member");
+
+    const createRes = await request(app)
+      .post("/api/groups")
+      .set("Cookie", owner.cookie)
+      .send({ name: "Unsettled Group" });
+    const groupId = createRes.body.group.id;
+
+    await request(app)
+      .post(`/api/groups/${groupId}/members`)
+      .set("Cookie", owner.cookie)
+      .send({ email: "debtor-member@example.com" });
+
+    await request(app)
+      .post(`/api/groups/${groupId}/expenses`)
+      .set("Cookie", owner.cookie)
+      .send({
+        description: "Dinner",
+        amount: 1000,
+        paidBy: owner.user.id,
+        date: "2026-01-01",
+        splitType: "equal",
+        participants: [{ userId: owner.user.id }, { userId: debtor.user.id }],
+      });
+
+    const blocked = await request(app)
+      .delete(`/api/groups/${groupId}/members/${debtor.user.id}`)
+      .set("Cookie", owner.cookie);
+    expect(blocked.status).toBe(409);
+    expect(blocked.body.error.message).toMatch(/unsettled balance/);
+
+    await request(app)
+      .post(`/api/groups/${groupId}/settlements`)
+      .set("Cookie", owner.cookie)
+      .send({ fromUserId: debtor.user.id, toUserId: owner.user.id, amount: 500, date: "2026-01-02" });
+
+    const allowed = await request(app)
+      .delete(`/api/groups/${groupId}/members/${debtor.user.id}`)
+      .set("Cookie", owner.cookie);
+    expect(allowed.status).toBe(204);
+  });
 });

@@ -5,7 +5,7 @@ import { SettlementRepository } from "../repositories/SettlementRepository.js";
 import { GroupMemberRepository } from "../repositories/GroupMemberRepository.js";
 import { requireGroupMembership } from "../utils/requireMembership.js";
 import { ForbiddenError, NotFoundError, ValidationError } from "../utils/AppError.js";
-import { optimizeSettlements, type SettlementTransaction } from "../algorithm/settlementOptimizer.js";
+import { optimizeSettlements, optimizeSettlementsWithSteps, type SettlementTransaction } from "../algorithm/settlementOptimizer.js";
 import type { PublicSettlement } from "../types/domain.js";
 
 export interface DisplaySettlementTransaction extends SettlementTransaction {
@@ -87,32 +87,13 @@ export class SettlementService {
       .filter((b) => b.balance < 0)
       .sort((a, b) => a.balance - b.balance);
 
-    const transactions = optimizeSettlements(groupBalances);
-    const displayTransactions = this.buildDisplayTransactions(groupBalances, transactions);
-
-    // Replay the transactions in their already-deterministic matching
-    // order to narrate each step, without duplicating the optimizer's
-    // own matching logic.
-    const creditorRemaining = new Map(creditors.map((c) => [c.userId, c.balance]));
-    const debtorRemaining = new Map(debtors.map((d) => [d.userId, -d.balance]));
-
-    const steps: SettlementExplanationStep[] = displayTransactions.map((tx, i) => {
-      const creditorRemainingBefore = creditorRemaining.get(tx.to) ?? 0;
-      const debtorRemainingBefore = debtorRemaining.get(tx.from) ?? 0;
-      const creditorRemainingAfter = creditorRemainingBefore - tx.amount;
-      const debtorRemainingAfter = debtorRemainingBefore - tx.amount;
-      creditorRemaining.set(tx.to, creditorRemainingAfter);
-      debtorRemaining.set(tx.from, debtorRemainingAfter);
-
-      return {
-        ...tx,
-        step: i + 1,
-        creditorRemainingBefore,
-        creditorRemainingAfter,
-        debtorRemainingBefore,
-        debtorRemainingAfter,
-      };
-    });
+    const { transactions, steps: rawSteps } = optimizeSettlementsWithSteps(groupBalances);
+    const nameByUserId = new Map(groupBalances.map((b) => [b.userId, b.name]));
+    const steps: SettlementExplanationStep[] = rawSteps.map((s) => ({
+      ...s,
+      fromName: nameByUserId.get(s.from) ?? null,
+      toName: nameByUserId.get(s.to) ?? null,
+    }));
 
     return {
       rawObligationCount,

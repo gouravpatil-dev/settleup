@@ -1,11 +1,13 @@
 import { Link } from "react-router-dom";
+import { EmptyState } from "../components/EmptyState";
 
 export function NotFound() {
   return (
-    <div className="state state-error">
-      <h1>404</h1>
-      <p>That page doesn't exist.</p>
-      <Link to="/">Back to Dashboard</Link>
-    </div>
+    <EmptyState icon="🧭" title="Page not found">
+      <p>That page doesn't exist, or it may have moved.</p>
+      <Link to="/" className="btn btn-primary">
+        Back to dashboard
+      </Link>
+    </EmptyState>
   );
 }

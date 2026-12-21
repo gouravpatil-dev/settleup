@@ -2,11 +2,13 @@ const API_BASE_URL = import.meta.env.VITE_API_URL ?? "http://localhost:4000/api"
 
 export class ApiError extends Error {
   public readonly status: number;
+  public readonly details?: Record<string, string[]>;
 
-  constructor(message: string, status: number) {
+  constructor(message: string, status: number, details?: Record<string, string[]>) {
     super(message);
     this.name = "ApiError";
     this.status = status;
+    this.details = details;
   }
 }
 
@@ -15,26 +17,55 @@ export class ApiError extends Error {
  * turns non-2xx responses into a typed ApiError so components can
  * distinguish "request failed" from "network unreachable".
  */
-export async function apiFetch<T>(path: string, init?: RequestInit): Promise<T> {
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    headers: { "Content-Type": "application/json", ...init?.headers },
-    credentials: "include",
-    ...init,
-  });
+export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const { headers, ...rest } = init;
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      credentials: "include",
+      ...rest,
+      // Merge (rather than let `init.headers` silently replace) so callers
+      // can add headers without losing the JSON content type.
+      headers: {
+        ...(rest.body !== undefined ? { "Content-Type": "application/json" } : {}),
+        ...headers,
+      },
+    });
+  } catch {
+    // fetch() only rejects on network failure (server down, offline, CORS).
+    throw new ApiError(
+      "Can't reach the SettleUp server. Check your connection and that the server is running.",
+      0
+    );
+  }
 
   if (!res.ok) {
     let message = `Request failed with status ${res.status}`;
+    let details: Record<string, string[]> | undefined;
     try {
       const body = await res.json();
       if (body?.error?.message) message = body.error.message;
+      if (body?.error?.details && typeof body.error.details === "object") {
+        details = body.error.details;
+      }
     } catch {
       // response had no JSON body; keep the generic message
     }
-    throw new ApiError(message, res.status);
+    if (res.status >= 500) {
+      message = "Something went wrong on our side. Please try again in a moment.";
+    }
+    throw new ApiError(message, res.status, details);
   }
 
   if (res.status === 204) return undefined as T;
   return res.json() as Promise<T>;
+}
+
+/** Turns anything thrown into a message that's safe to show a user. */
+export function errorMessage(err: unknown, fallback: string): string {
+  if (err instanceof ApiError) return err.message;
+  return fallback;
 }
 
 export interface HealthResponse {

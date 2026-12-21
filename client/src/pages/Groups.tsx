@@ -1,13 +1,25 @@
 import { useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
+import { useNavigate } from "react-router-dom";
+import { useAuth } from "../hooks/useAuth";
 import { useAsync } from "../hooks/useAsync";
-import { listGroups, createGroup } from "../services/groups";
-import { LoadingState } from "../components/LoadingState";
-import { ErrorState } from "../components/ErrorState";
-import { ApiError } from "../services/api";
+import { useToast } from "../hooks/useToast";
+import { createGroup } from "../services/groups";
+import { listGroupsWithMyBalance } from "../services/summary";
+import { errorMessage } from "../services/api";
+import { SkeletonList } from "../components/LoadingState";
+import { ErrorState, InlineError } from "../components/ErrorState";
+import { EmptyState } from "../components/EmptyState";
+import { GroupCard } from "../components/GroupCard";
+import { SubmitButton } from "../components/SubmitButton";
 
 export function Groups() {
-  const { data, loading, error, refetch } = useAsync(listGroups, []);
+  const { user } = useAuth();
+  const toast = useToast();
+  const navigate = useNavigate();
+  const { data, loading, error, refetch } = useAsync(
+    () => listGroupsWithMyBalance(user!.id),
+    [user?.id]
+  );
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);
@@ -18,49 +30,62 @@ export function Groups() {
     setCreating(true);
     setCreateError(null);
     try {
-      await createGroup(name.trim());
-      setName("");
-      refetch();
+      const { group } = await createGroup(name.trim());
+      toast.success(`Created "${group.name}". Add people next.`);
+      // Straight into the new group: the next thing anyone does is add members.
+      navigate(`/groups/${group.id}`);
     } catch (err) {
-      setCreateError(err instanceof ApiError ? err.message : "Could not create the group");
-    } finally {
+      setCreateError(errorMessage(err, "Could not create the group"));
       setCreating(false);
     }
   }
 
   return (
-    <div>
-      <h1>Groups</h1>
+    <div className="page">
+      <div className="page-header">
+        <div>
+          <h1>Groups</h1>
+          <p className="muted">Each group keeps its own expenses and balances.</p>
+        </div>
+      </div>
 
-      <form className="inline-form" onSubmit={handleCreate}>
-        <input
-          type="text"
-          placeholder="New group name"
-          value={name}
-          onChange={(e) => setName(e.target.value)}
-          maxLength={100}
-        />
-        <button type="submit" disabled={creating || !name.trim()}>
-          {creating ? "Creating…" : "Create group"}
-        </button>
-      </form>
-      {createError && <ErrorState message={createError} />}
+      <section className="card">
+        <form className="form" onSubmit={handleCreate}>
+          <label className="field" htmlFor="new-group-name">
+            Start a new group
+          </label>
+          <div className="inline-form">
+            <input
+              id="new-group-name"
+              type="text"
+              placeholder="e.g. Goa trip, Flat 302, Friday dinners"
+              value={name}
+              onChange={(e) => setName(e.target.value)}
+              maxLength={100}
+            />
+            <SubmitButton busy={creating} busyLabel="Creating…" disabled={!name.trim()}>
+              Create group
+            </SubmitButton>
+          </div>
+          {createError && <InlineError message={createError} />}
+        </form>
+      </section>
 
-      {loading && <LoadingState label="Loading groups…" />}
+      {loading && <SkeletonList rows={2} height={110} />}
       {error && <ErrorState message={error} onRetry={refetch} />}
 
-      {data && data.groups.length === 0 && (
-        <p className="empty-state">No groups yet — create one above to get started.</p>
+      {data && data.length === 0 && (
+        <EmptyState icon="👥" title="No groups yet">
+          <p>Create one above to get started.</p>
+        </EmptyState>
       )}
 
-      {data && data.groups.length > 0 && (
-        <ul className="group-list">
-          {data.groups.map((group) => (
-            <li key={group.id} className="group-list-item">
-              <Link to={`/groups/${group.id}`}>{group.name}</Link>
-            </li>
+      {data && data.length > 0 && (
+        <div className="group-grid">
+          {data.map(({ group, myBalance }) => (
+            <GroupCard key={group.id} group={group} myBalance={myBalance} />
           ))}
-        </ul>
+        </div>
       )}
     </div>
   );
