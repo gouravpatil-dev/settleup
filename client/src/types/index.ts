@@ -160,3 +160,25 @@ export interface GroupAnalytics {
   byCategory: CategorySpend[];
   byMember: MemberSpend[];
 }
+
+/** Phase 11: a live notification that something changed in a group. */
+export type GroupActivityType =
+  | "expense.created"
+  | "settlement.recorded"
+  | "settlement.deleted"
+  | "member.added"
+  | "member.removed"
+  | "group.renamed"
+  | "group.deleted";
+
+export interface GroupActivityEvent {
+  id: string;
+  type: GroupActivityType;
+  groupId: string;
+  groupName: string;
+  actor: { id: string; name: string };
+  at: string;
+  expense?: { id: string; description: string; amount: number; currency: string };
+  settlement?: { id: string; fromName: string; toName: string; amount: number };
+  member?: { userId: string; name: string };
+}

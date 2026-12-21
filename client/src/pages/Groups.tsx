@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useAsync } from "../hooks/useAsync";
+import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import { useToast } from "../hooks/useToast";
 import { createGroup } from "../services/groups";
 import { listGroupsWithMyBalance } from "../services/summary";
@@ -20,6 +21,7 @@ export function Groups() {
     () => listGroupsWithMyBalance(user!.id),
     [user?.id]
   );
+  useLiveRefresh(refetch);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState<string | null>(null);

@@ -1,6 +1,7 @@
 import { Link } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useAsync } from "../hooks/useAsync";
+import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import { listGroupsWithMyBalance } from "../services/summary";
 import { SkeletonList } from "../components/LoadingState";
 import { ErrorState } from "../components/ErrorState";
@@ -14,6 +15,7 @@ export function Dashboard() {
     () => listGroupsWithMyBalance(user!.id),
     [user?.id]
   );
+  useLiveRefresh(refetch);
 
   const firstName = user?.name.split(" ")[0] ?? "";
   const owedToMe = (data ?? []).reduce((s, g) => s + Math.max(0, g.myBalance ?? 0), 0);

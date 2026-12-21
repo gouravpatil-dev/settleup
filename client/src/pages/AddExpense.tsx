@@ -2,6 +2,7 @@ import { useState, type FormEvent } from "react";
 import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useAsync } from "../hooks/useAsync";
+import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import { useToast } from "../hooks/useToast";
 import { listMembers } from "../services/groups";
 import { createExpense, type CreateExpenseParticipant } from "../services/expenses";
@@ -36,6 +37,8 @@ export function AddExpense() {
     () => listMembers(groupId!),
     [groupId]
   );
+  // New members appear in the payer/participant lists without a reload.
+  useLiveRefresh(refetch, groupId);
 
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState(""); // rupees, as typed

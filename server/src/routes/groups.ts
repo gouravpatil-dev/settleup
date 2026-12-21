@@ -8,6 +8,7 @@ import { expensesRouter } from "./expenses.js";
 import { balancesRouter } from "./balances.js";
 import { settlementsRouter } from "./settlements.js";
 import { analyticsRouter } from "./analytics.js";
+import { publishActivity } from "../realtime/publishActivity.js";
 import {
   createGroupSchema,
   renameGroupSchema,
@@ -63,6 +64,7 @@ groupsRouter.patch(
     const groupService = new GroupService(getDb());
     const group = groupService.renameGroup(req.params.groupId, req.user!.id, req.body.name);
     res.status(200).json({ group });
+    publishActivity(req, group.id, { type: "group.renamed", groupName: group.name });
   })
 );
 
@@ -71,8 +73,14 @@ groupsRouter.delete(
   validate(groupIdParamsSchema, "params"),
   asyncHandler(async (req, res) => {
     const groupService = new GroupService(getDb());
-    groupService.deleteGroup(req.params.groupId, req.user!.id);
+    const { groupId } = req.params;
+    // Captured first: once the group is gone there are no members left
+    // to look up, but they all still need to hear that it was deleted.
+    const group = groupService.getGroupForMember(groupId, req.user!.id);
+    const memberIds = groupService.listMembers(groupId, req.user!.id).map((m) => m.userId);
+    groupService.deleteGroup(groupId, req.user!.id);
     res.status(204).send();
+    publishActivity(req, groupId, { type: "group.deleted", groupName: group.name }, memberIds);
   })
 );
 
@@ -94,6 +102,10 @@ groupsRouter.post(
     const groupService = new GroupService(getDb());
     const member = groupService.addMember(req.params.groupId, req.user!.id, req.body.email);
     res.status(201).json({ member });
+    publishActivity(req, req.params.groupId, {
+      type: "member.added",
+      member: { userId: member.userId, name: member.name },
+    });
   })
 );
 
@@ -102,7 +114,19 @@ groupsRouter.delete(
   validate(groupMemberParamsSchema, "params"),
   asyncHandler(async (req, res) => {
     const groupService = new GroupService(getDb());
-    groupService.removeMember(req.params.groupId, req.user!.id, req.params.userId);
+    const { groupId, userId } = req.params;
+    const removed = groupService
+      .listMembers(groupId, req.user!.id)
+      .find((m) => m.userId === userId);
+    groupService.removeMember(groupId, req.user!.id, userId);
     res.status(204).send();
+    // The removed person is no longer a member, so name them explicitly:
+    // their open tabs need to know they've lost access.
+    publishActivity(
+      req,
+      groupId,
+      { type: "member.removed", member: { userId, name: removed?.name ?? "A member" } },
+      [userId]
+    );
   })
 );
