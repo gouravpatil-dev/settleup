@@ -4,18 +4,20 @@ A group expense-sharing and debt-settlement app. The core technical
 piece is the settlement optimizer, which turns a group's raw
 expense obligations into a reduced set of final payments.
 
-**Status: Phase 11 (Real-time updates) complete.** Changes one member
-makes (a new expense, a payment, someone joining or leaving) now show
-up on everyone else's open pages within a second, with a short
-notification, over Socket.IO. The plan is to build the remaining
-phases in order (12 through 22), with demo mode (Phase 19) and
-deployment (Phase 21) in their normal place.
+**Status: Phase 12 (Receipts, CSV export and recurring expenses)
+complete.** Expenses can carry a photo or PDF of the bill, a group's
+expenses and payments download as CSV for Excel or Google Sheets, and
+regular bills like rent repeat on a schedule and are added
+automatically. The plan is to build the remaining phases in order
+(13 through 22), with demo mode (Phase 19) and deployment (Phase 21)
+in their normal place.
 
 ## Stack
 
 - **Backend:** Node.js, Express, TypeScript, SQLite (`better-sqlite3`)
 - **Frontend:** React, Vite, TypeScript, React Router
 - **Real-time:** Socket.IO (same server and port as the REST API)
+- **Files:** receipts stored as BLOBs in the same SQLite database
 - **Testing:** Vitest (both server and client)
 
 ## Project layout
@@ -51,6 +53,116 @@ npm run build       # production build → client/dist
 
 The frontend calls the backend at `http://localhost:4000/api` by
 default; override with `VITE_API_URL` if needed.
+
+## What's built (Phase 12)
+
+The surviving notes name this group of features "receipts / CSV
+export / recurring expenses". Phase 13 is the exact-solver optimizer,
+and the other unnumbered items (advanced constraints, performance
+benchmarking) both build on the optimizer, so this standalone bundle
+comes first. The scope below is a design decision.
+
+**Receipts**
+- One receipt per expense, a JPEG, PNG, WebP or PDF up to 2 MB.
+  `PUT /api/groups/:groupId/expenses/:expenseId/receipt` takes the
+  file as the raw request body (no multipart, no new dependency);
+  `GET` serves it back and `DELETE` removes it.
+- **The type comes from the file's bytes, not the browser's
+  Content-Type** (`server/src/receipts/fileType.ts`). An HTML or SVG
+  file renamed to `.jpg` is refused with 415, so nothing a member
+  uploads can be served back as a page. Responses also send
+  `X-Content-Type-Options: nosniff` and `Cache-Control: private,
+  no-store`.
+- Stored in SQLite (`expense_receipts`), so the app stays one process
+  with one file to back up, and receipts go when their expense or
+  group does. Expense JSON carries only the receipt's metadata
+  (`receipt: { mimeType, size, uploadedBy, uploadedAt }`), never the
+  bytes.
+- Anyone in the group can add the first receipt; replacing or removing
+  it is limited to whoever uploaded it or the group owner (the same
+  rule as undoing a payment). Non-members get 404, as everywhere else.
+- UI: a Receipt card on the expense page (preview for images, open or
+  download for both), and an optional receipt field on Add expense.
+  If the expense saves but the upload fails, the expense is kept and
+  you land on its page with the reason.
+
+**CSV export**
+- `GET /api/groups/:groupId/export/expenses.csv`: every expense, oldest
+  first, with payer, amount, split type, whether it repeats or has a
+  receipt, notes, and **one share column per person**, so the file
+  adds up the same way the app does.
+  `GET .../export/settlements.csv`: every recorded payment.
+- People who have since left the group are kept (their names come from
+  the users table), and two people with the same name get their email
+  added to their column header.
+- **Spreadsheet formula injection is blocked**: a text cell starting
+  with `=`, `+`, `-` or `@` gets a leading apostrophe, so a
+  description like `=HYPERLINK(...)` typed by another member shows as
+  text instead of running when the file is opened.
+- RFC 4180 quoting, CRLF line endings and a UTF-8 byte order mark so
+  Excel shows ₹ and non-English names correctly. Amounts are plain
+  rupees (`1234.56`).
+- UI: an Export card on the group page with "Expenses CSV" and
+  "Payments CSV" buttons, saved as e.g. `flat-4b-expenses-2026-12-22.csv`.
+
+**Recurring expenses**
+- A schedule is a saved expense plus a rule: every N weeks, months or
+  years (N from 1 to 12), from a first date, with an optional end date.
+  `GET/POST /api/groups/:groupId/recurring`,
+  `PATCH .../recurring/:id` with `{ active }` to pause or resume, and
+  `DELETE` to stop it.
+- **Due occurrences become ordinary expenses** with a `recurringId`.
+  Balances, settle up, analytics and CSV export needed no changes.
+- **When they are created:** whenever anyone opens anything in the
+  group (a small middleware on `/api/groups/:groupId`), plus on server
+  start and once an hour. On a free host that sleeps when idle nothing
+  is missed; it all catches up on the next request. A schedule that
+  starts today or in the past adds what's already due straight away.
+- **Dates are counted from the first date**, not from the previous
+  occurrence, so a monthly bill on the 31st lands on Feb 28 and goes
+  back to the 31st in March, and a Feb 29 yearly one comes back each
+  leap year (`server/src/recurring/schedule.ts`).
+- **"Today" is a calendar day in `APP_TIMEZONE`** (default
+  `Asia/Kolkata`, since the app is rupee-only), not the server's UTC
+  day. Otherwise rent due on the 1st would appear at 05:30 in India.
+- **Never twice:** a unique index on `(recurring_id, expense_date)`
+  makes a duplicate occurrence impossible, even if two requests race.
+- Safety limits: a schedule can start at most a year back, and one pass
+  creates at most 60 occurrences per schedule (the next pass carries
+  on).
+- If someone in the split leaves the group, the schedule pauses itself
+  with a reason instead of failing every hour. Resuming checks the
+  members again, and resuming never back-fills what was skipped while
+  paused; it carries on from today.
+- Pause, resume and stop are limited to whoever set it up or the group
+  owner. Stopping keeps the expenses already created.
+- Live updates: new event types `receipt.added`, `receipt.removed`,
+  `recurring.created`, `recurring.updated`, `recurring.deleted` and
+  `recurring.generated` (one notification when a catch-up adds
+  several at once, instead of a toast per expense).
+- UI: a "Repeat" choice on Add expense (every week, 2 weeks, month,
+  3 months, year) with an optional end date, a Recurring page per
+  group (status, next date, how many added, pause/resume/stop), and
+  🔁 / 📎 markers in the expense list.
+
+**Bugs found and fixed along the way (each has a regression test)**
+- Expense dates were only checked for the `YYYY-MM-DD` shape, so
+  `2026-02-30` was accepted. Impossible dates are now rejected with
+  "That date doesn't exist" (this matters more now that schedules do
+  date maths).
+- Found in the live browser test: the browser hid the
+  `Content-Disposition` header from the app because the API is on
+  another origin, so every CSV downloaded as `expenses.csv`. The API
+  now exposes that header through CORS.
+- Server timestamps (UTC without a zone marker) were shown as the UTC
+  day; the receipt card now shows the local day. The client test suite
+  now runs in a pinned time zone so date tests mean the same thing on
+  every machine.
+
+**Tests:** 216 server tests (58 new) and 99 client tests (26 new).
+Checked live in Chrome against production builds: added a receipt
+through the expense page, downloaded the CSV, set up a weekly
+recurring expense from the form, and paused a monthly one.
 
 ## What's built (Phase 11)
 
@@ -492,7 +604,11 @@ written down in that phase's section below.
   reset
 - The optimizer is greedy only — no exact/minimal-transaction-count
   solver
-- No CSV/PDF export, no receipt attachments
+- No PDF export (CSV only), and one receipt per expense
+- Receipts live in the database, which is fine at 2 MB each for a
+  small app but would move to object storage (e.g. S3) at scale
+- A recurring schedule can't be edited; stop it and set up a new one.
+  Its expenses can't be edited either (there's no expense editing yet)
 - Analytics covers the whole group history; there's no date-range
   filter or per-person "my spending across all groups" view yet
 - Amounts are summed without currency conversion. The UI only creates

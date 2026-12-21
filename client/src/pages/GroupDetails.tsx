@@ -7,6 +7,7 @@ import { useToast } from "../hooks/useToast";
 import { useConfirm } from "../hooks/useConfirm";
 import { getGroup, listMembers, addMember, removeMember, deleteGroup } from "../services/groups";
 import { listExpenses } from "../services/expenses";
+import { downloadGroupCsv, type ExportKind } from "../services/exports";
 import { getGroupBalances } from "../services/balances";
 import { errorMessage } from "../services/api";
 import { LoadingState } from "../components/LoadingState";
@@ -47,6 +48,7 @@ export function GroupDetails() {
   const [addingMember, setAddingMember] = useState(false);
   const [memberError, setMemberError] = useState<string | null>(null);
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+  const [exporting, setExporting] = useState<ExportKind | null>(null);
 
   if (loading) return <LoadingState label="Loading group…" />;
   if (error) return <ErrorState message={error} onRetry={refetch} />;
@@ -101,6 +103,19 @@ export function GroupDetails() {
     }
   }
 
+  async function handleExport(kind: ExportKind) {
+    if (!groupId) return;
+    setExporting(kind);
+    try {
+      const filename = await downloadGroupCsv(groupId, kind);
+      toast.success(`Downloaded ${filename}`);
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not export the CSV"));
+    } finally {
+      setExporting(null);
+    }
+  }
+
   async function handleDeleteGroup() {
     if (!groupId) return;
     const ok = await confirm({
@@ -136,6 +151,9 @@ export function GroupDetails() {
         <div className="page-actions">
           <Link to={`/groups/${groupId}/analytics`} className="btn">
             Analytics
+          </Link>
+          <Link to={`/groups/${groupId}/recurring`} className="btn">
+            Recurring
           </Link>
           <Link to={`/groups/${groupId}/balances`} className="btn">
             Balances &amp; settle up
@@ -197,7 +215,19 @@ export function GroupDetails() {
                     <Link to={`/groups/${groupId}/expenses/${expense.id}`} className="list-item">
                       <Avatar name={payer} seed={expense.paidBy} size="sm" />
                       <span className="list-item-main">
-                        <span className="list-item-title">{expense.description}</span>
+                        <span className="list-item-title">
+                          {expense.description}
+                          {expense.recurringId && (
+                            <span className="expense-flag" title="Repeats automatically" aria-label="Recurring">
+                              🔁
+                            </span>
+                          )}
+                          {expense.receipt && (
+                            <span className="expense-flag" title="Has a receipt" aria-label="Has a receipt">
+                              📎
+                            </span>
+                          )}
+                        </span>
                         <span className="list-item-sub">
                           {payer} paid · {formatDate(expense.date)}
                         </span>
@@ -285,6 +315,36 @@ export function GroupDetails() {
           )}
         </section>
       </div>
+
+      <section className="card">
+        <div className="card-header">
+          <div>
+            <h2>Export</h2>
+            <p className="small muted">
+              Download everything as CSV for Excel or Google Sheets: every expense with each
+              person's share, and every recorded payment.
+            </p>
+          </div>
+          <div className="page-actions">
+            <button
+              type="button"
+              className="btn-sm"
+              onClick={() => handleExport("expenses")}
+              disabled={exporting !== null}
+            >
+              {exporting === "expenses" ? "Preparing…" : "Expenses CSV"}
+            </button>
+            <button
+              type="button"
+              className="btn-sm"
+              onClick={() => handleExport("settlements")}
+              disabled={exporting !== null}
+            >
+              {exporting === "settlements" ? "Preparing…" : "Payments CSV"}
+            </button>
+          </div>
+        </div>
+      </section>
 
       {isOwner && (
         <section className="card">

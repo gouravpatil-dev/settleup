@@ -72,6 +72,7 @@ export interface ExpenseRow {
   expense_date: string;
   category: string | null;
   notes: string | null;
+  recurring_id: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -96,6 +97,10 @@ export interface PublicExpense {
   date: string;
   category: string | null;
   notes: string | null;
+  /** Set when this expense was created by a recurring schedule. */
+  recurringId: string | null;
+  /** Metadata only; the file itself is fetched from the receipt endpoint. */
+  receipt: PublicReceiptInfo | null;
   createdAt: string;
   updatedAt: string;
   participants: Array<{
@@ -104,6 +109,80 @@ export interface PublicExpense {
     percentage: number | null;
     shares: number | null;
   }>;
+}
+
+export type ReceiptMimeType = "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+
+export interface ReceiptMetaRow {
+  expense_id: string;
+  mime_type: ReceiptMimeType;
+  size_bytes: number;
+  uploaded_by: string;
+  uploaded_at: string;
+}
+
+export interface PublicReceiptInfo {
+  mimeType: ReceiptMimeType;
+  size: number;
+  uploadedBy: string;
+  uploadedAt: string;
+}
+
+export type RecurringFrequency = "weekly" | "monthly" | "yearly";
+
+export interface RecurringExpenseRow {
+  id: string;
+  group_id: string;
+  description: string;
+  amount: number;
+  currency: string;
+  paid_by: string;
+  split_type: SplitType;
+  participants_json: string;
+  category: string | null;
+  notes: string | null;
+  frequency: RecurringFrequency;
+  interval_count: number;
+  start_date: string;
+  end_date: string | null;
+  occurrences_generated: number;
+  next_date: string | null;
+  active: 0 | 1;
+  paused_reason: string | null;
+  created_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface PublicRecurringExpense {
+  id: string;
+  groupId: string;
+  description: string;
+  amount: number;
+  currency: string;
+  paidBy: string;
+  splitType: SplitType;
+  participants: Array<{
+    userId: string;
+    amount?: number;
+    percentage?: number;
+    shares?: number;
+  }>;
+  category: string | null;
+  notes: string | null;
+  frequency: RecurringFrequency;
+  interval: number;
+  startDate: string;
+  endDate: string | null;
+  occurrencesGenerated: number;
+  /** null once the schedule has passed its end date. */
+  nextDate: string | null;
+  active: boolean;
+  /** Why the server paused it, e.g. someone in the split left the group. */
+  pausedReason: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface SettlementRow {

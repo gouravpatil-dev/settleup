@@ -42,6 +42,26 @@ export function describeActivity(event: GroupActivityEvent, myId: string | undef
       return `${who} renamed a group to ${where}`;
     case "group.deleted":
       return `${who} deleted ${where}`;
+    case "receipt.added":
+      return `${who} added a receipt to “${event.expense?.description ?? "an expense"}” in ${where}`;
+    case "receipt.removed":
+      return `${who} removed the receipt from “${event.expense?.description ?? "an expense"}” in ${where}`;
+    case "recurring.created": {
+      const r = event.recurring;
+      return r
+        ? `${who} set up “${r.description}” (${formatCurrency(r.amount)}) to repeat in ${where}`
+        : `${who} set up a recurring expense in ${where}`;
+    }
+    case "recurring.updated":
+      return `${who} changed the recurring expense “${event.recurring?.description ?? ""}” in ${where}`;
+    case "recurring.deleted":
+      return `${who} stopped the recurring expense “${event.recurring?.description ?? ""}” in ${where}`;
+    case "recurring.generated": {
+      const r = event.recurring;
+      return r
+        ? `${r.count ?? "Some"} “${r.description}” expenses fell due in ${where}`
+        : `Recurring expenses fell due in ${where}`;
+    }
     default:
       return `${where} was updated`;
   }

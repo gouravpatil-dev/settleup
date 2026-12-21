@@ -27,3 +27,17 @@ export function formatDate(isoDate: string): string {
   const [, y, m, d] = match;
   return dateFormatter.format(new Date(Number(y), Number(m) - 1, Number(d)));
 }
+
+/**
+ * A server timestamp such as "2026-12-21 19:11:02" (SQLite's
+ * datetime('now'), which is UTC without a zone marker) as a local
+ * date, e.g. "22 Dec 2026" in India after 18:30 UTC. Plain formatDate
+ * would show the UTC day.
+ */
+export function formatTimestampDate(timestamp: string): string {
+  const iso = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}(:\d{2})?$/.test(timestamp)
+    ? `${timestamp.replace(" ", "T")}Z`
+    : timestamp;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? formatDate(timestamp) : dateFormatter.format(date);
+}

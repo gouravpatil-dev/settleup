@@ -3,6 +3,9 @@ import { vi } from "vitest";
 export interface MockResponse {
   status?: number;
   body?: unknown;
+  /** For file endpoints (receipts, CSV): returned from res.blob(). */
+  blob?: Blob;
+  headers?: Record<string, string>;
 }
 
 type Handler = MockResponse | ((init: RequestInit | undefined) => MockResponse);
@@ -31,10 +34,15 @@ export function mockApi(routes: Record<string, Handler>) {
         : handler
       : { status: 404, body: { error: { message: `not mocked: ${method} ${path}` } } };
     const status = res.status ?? 200;
+    const headers = new Map(
+      Object.entries(res.headers ?? {}).map(([k, v]) => [k.toLowerCase(), v])
+    );
     return Promise.resolve({
       ok: status >= 200 && status < 300,
       status,
       json: async () => res.body,
+      blob: async () => res.blob ?? new Blob([]),
+      headers: { get: (name: string) => headers.get(name.toLowerCase()) ?? null },
     });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -48,6 +56,45 @@ export function bodyOf(fetchMock: ReturnType<typeof vi.fn>, method: string, path
       (init?.method ?? "GET").toUpperCase() === method && String(url).endsWith(path)
   );
   return call ? JSON.parse(call[1].body) : undefined;
+}
+
+/** The fetch() init of the first call matching METHOD and path. */
+export function initOf(
+  fetchMock: ReturnType<typeof vi.fn>,
+  method: string,
+  path: string
+): RequestInit | undefined {
+  const call = fetchMock.mock.calls.find(
+    ([url, init]) =>
+      (init?.method ?? "GET").toUpperCase() === method && String(url).endsWith(path)
+  );
+  return call?.[1];
+}
+
+/** A minimal expense, overridable per test. */
+export function expenseFixture(overrides: Record<string, unknown> = {}) {
+  return {
+    id: "e1",
+    groupId: "g1",
+    description: "Dinner",
+    amount: 90000,
+    currency: "INR",
+    paidBy: "u-alice",
+    splitType: "equal",
+    date: "2026-03-01",
+    category: null,
+    notes: null,
+    recurringId: null,
+    receipt: null,
+    createdAt: "2026-03-01",
+    updatedAt: "2026-03-01",
+    participants: [
+      { userId: "u-alice", amount: 30000, percentage: null, shares: null },
+      { userId: "u-bob", amount: 30000, percentage: null, shares: null },
+      { userId: "u-carol", amount: 30000, percentage: null, shares: null },
+    ],
+    ...overrides,
+  };
 }
 
 export const alice = { id: "u-alice", email: "alice@example.com", name: "Alice Rao", createdAt: "2026-01-01" };
