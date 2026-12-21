@@ -4,11 +4,11 @@ A group expense-sharing and debt-settlement app. The core technical
 piece is the settlement optimizer, which turns a group's raw
 expense obligations into a reduced set of final payments.
 
-**Status: Phase 9 (Algorithm Visualizer) complete**, plus a
-stabilization and UI pass over everything built so far. Anyone can
-now try the settlement algorithm at `/algorithm` without an account.
-Next up: Phase 19 (demo mode), Phase 21 (deployment), and a light
-Phase 15 security pass.
+**Status: Phase 10 (Analytics) complete.** Every group now has an
+analytics page showing where its money went: totals, spending by
+month, by category, and who paid versus who consumed what. The plan
+is to build the remaining phases in order (11 through 22), with demo
+mode (Phase 19) and deployment (Phase 21) in their normal place.
 
 ## Stack
 
@@ -49,6 +49,70 @@ npm run build       # production build → client/dist
 
 The frontend calls the backend at `http://localhost:4000/api` by
 default; override with `VITE_API_URL` if needed.
+
+## What's built (Phase 10)
+
+The original plan only named this phase "analytics", so its scope is
+a design decision: one page per group that answers "where did our
+money go, and who carried it?"
+
+- **`GET /api/groups/:groupId/analytics`** (members only; non-members
+  get the same 404 as everywhere else). Returns, in camelCase:
+  - `totals`: total spent, expense count, average expense (rounded to
+    the nearest paisa), the largest expense (ties go to the earlier
+    date), first/last expense dates, total settled, settlement count,
+    and `outstanding`, the sum of every positive balance (money still
+    waiting to be paid back).
+  - `byMonth`: spending per calendar month of the expense's own date,
+    as a **contiguous** series from the first to the last month, with
+    empty months as zero so a chart never silently skips a gap.
+  - `byCategory`: spending per category, biggest first. Categories are
+    free text, so they're grouped **case-insensitively after trimming**
+    ("Food", "food ", "FOOD" are one). The label is the most-used
+    spelling. Blank categories become "Uncategorized".
+  - `byMember`: for everyone in the group's history, what they **paid**
+    up front, their **share** (what they actually consumed),
+    settlement money in and out, and the resulting balance. People who
+    have since left the group are kept (`isMember: false`, still
+    named) so the totals always add up.
+  - `currency`: always `INR` for now (see known limitations).
+- **The maths is a pure function** (`server/src/analytics/groupAnalytics.ts`),
+  in the same style as the balance engine and optimizer, so every
+  number on the page is unit tested without a database.
+  `AnalyticsService` only loads data and attaches names. A test checks
+  that every member's analytics balance matches the balance engine's
+  exactly, so the two can't drift apart.
+- **Analytics page** at `/groups/:groupId/analytics`, linked from the
+  group page:
+  - Summary tiles: total spent, average, largest expense (links to the
+    expense), settled so far, still outstanding.
+  - A monthly column chart with a hover tooltip on every column and a
+    "Show as table" toggle with the exact figures.
+  - Category bars with amount, share of total ("<1%" rather than a
+    misleading "0%" for tiny categories) and expense count.
+  - A "Who paid, who spent" table with paired paid/share bars, a
+    legend, your own row highlighted, and a "Left group" badge for
+    former members.
+  - Empty state for a group with no expenses; the usual error/retry.
+  - Chart colours: indigo (the brand primary) and teal, checked
+    together for colour-blind separation and 3:1 contrast on white.
+    Figures are always printed beside the bars, so nothing depends on
+    colour alone. On phones the member table scrolls sideways inside
+    its card instead of overflowing.
+- **Tests**: 15 new server tests (141 total): 9 unit tests for the
+  analytics function (empty group, totals and rounding, largest-expense
+  tie-break, month gap filling across a year boundary, category
+  merging and labelling, a real category named "uncategorized" kept
+  apart from blank ones, paid/share/settlement maths, former members,
+  agreement with the balance engine) and 6 route tests (401, 404 for
+  non-members, 400 for a bad id, empty group, a full end-to-end
+  scenario checked against `/balances`, and a removed member's history
+  kept and named). 9 new client tests (54 total): the page's tiles,
+  chart, table toggle, category percentages, member rows, empty and
+  error states, plus the formatting helpers.
+- Verified live: real server plus Vite dev server, a three-person
+  group seeded through the API with curl, then the page loaded in
+  headless Chrome at desktop and phone widths.
 
 ## What's built (Phase 9)
 
@@ -275,18 +339,13 @@ talks to the user.
 
 ## A note on project scope
 
-This project was originally planned as a 22-phase build (see the full
-phase list this README's structure follows). After Phase 5, we
-deliberately stopped following that plan phase-by-phase: for a
-portfolio project, a finished, well-tested 6-phase app demonstrates
-more than a partially-built 22-phase one, and the time saved is
-better spent on a second/third project and on shipping this one
-(deployment, a polished README with the algorithm explained clearly,
-maybe a live demo link) rather than adding more feature surface.
-Settlement history/"mark as paid" (Phase 7), analytics (Phase 10),
-and the exact-solver optimizer (Phase 13) are the most natural next
-additions if this project gets picked back up, but they are not
-planned as an immediate next phase the way Phases 1–6 were.
+This project was originally planned as a 22-phase build. After
+Phase 5 we briefly narrowed it to a handful of high-value phases
+(7, 8, 9, then demo mode and deployment). From Phase 10 onward we're
+back to building every phase of the plan in order. The detailed
+wording of the original plan for Phases 10 to 22 wasn't kept, so each
+phase's scope is designed from its name, and the decisions are
+written down in that phase's section below.
 
 ## What's built (Phase 5)
 
@@ -347,7 +406,12 @@ planned as an immediate next phase the way Phases 1–6 were.
   reset
 - The optimizer is greedy only — no exact/minimal-transaction-count
   solver
-- No analytics, no CSV/PDF export, no receipt attachments
+- No CSV/PDF export, no receipt attachments
+- Analytics covers the whole group history; there's no date-range
+  filter or per-person "my spending across all groups" view yet
+- Amounts are summed without currency conversion. The UI only creates
+  INR expenses, but the API accepts other currency codes, and those
+  would be added as if they were INR (this applies to balances too)
 - No deployment yet — see the scope note above for what's next
 - The visualizer only runs the greedy optimizer; there's no
   side-by-side with an exact solver

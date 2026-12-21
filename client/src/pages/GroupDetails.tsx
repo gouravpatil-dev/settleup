@@ -132,6 +132,9 @@ export function GroupDetails() {
           </p>
         </div>
         <div className="page-actions">
+          <Link to={`/groups/${groupId}/analytics`} className="btn">
+            Analytics
+          </Link>
           <Link to={`/groups/${groupId}/balances`} className="btn">
             Balances &amp; settle up
           </Link>
