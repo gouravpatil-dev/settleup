@@ -5,12 +5,18 @@ import { SettlementRepository } from "../repositories/SettlementRepository.js";
 import { GroupMemberRepository } from "../repositories/GroupMemberRepository.js";
 import { requireGroupMembership } from "../utils/requireMembership.js";
 import { ForbiddenError, NotFoundError, ValidationError } from "../utils/AppError.js";
-import { optimizeSettlements, optimizeSettlementsWithSteps, type SettlementTransaction } from "../algorithm/settlementOptimizer.js";
+import { traceSettlementSteps, type SettlementTransaction } from "../algorithm/settlementOptimizer.js";
+import { solveSettlements, type SettlementSolution } from "../algorithm/exactSettlementSolver.js";
 import type { PublicSettlement } from "../types/domain.js";
 
 export interface DisplaySettlementTransaction extends SettlementTransaction {
   fromName: string | null;
   toName: string | null;
+}
+
+export interface SettlementPlan
+  extends Pick<SettlementSolution, "method" | "isMinimal" | "greedyTransactionCount"> {
+  transactions: DisplaySettlementTransaction[];
 }
 
 export interface SettlementExplanationStep extends DisplaySettlementTransaction {
@@ -25,12 +31,15 @@ export interface SettlementExplanationStep extends DisplaySettlementTransaction 
   debtorRemainingAfter: number;
 }
 
-export interface SettlementExplanation {
+export interface SettlementExplanation
+  extends Pick<SettlementSolution, "method" | "isMinimal" | "greedyTransactionCount"> {
   rawObligationCount: number;
   optimizedTransactionCount: number;
   netBalances: GroupMemberBalance[];
   creditors: GroupMemberBalance[];
   debtors: GroupMemberBalance[];
+  /** People who settle among themselves, one list per separate cluster of payments. */
+  groups: Array<Array<{ userId: string; name: string | null }>>;
   steps: SettlementExplanationStep[];
 }
 
@@ -55,17 +64,23 @@ export class SettlementService {
     this.members = new GroupMemberRepository(db);
   }
 
-  getSettlementPlan(groupId: string, requesterId: string): DisplaySettlementTransaction[] {
+  getSettlementPlan(groupId: string, requesterId: string): SettlementPlan {
     // getGroupBalances already enforces membership (404 for non-members).
     const groupBalances = this.balances.getGroupBalances(groupId, requesterId);
-    return this.buildDisplayTransactions(groupBalances, optimizeSettlements(groupBalances));
+    const { transactions, method, isMinimal, greedyTransactionCount } = solveSettlements(groupBalances);
+    return {
+      transactions: this.buildDisplayTransactions(groupBalances, transactions),
+      method,
+      isMinimal,
+      greedyTransactionCount,
+    };
   }
 
   /**
    * The "Why this settlement?" view: shows the transformation from raw
    * per-expense obligations, through net balances, to the optimized
-   * transfer plan — with a step-by-step trace of the greedy matching
-   * decisions, so the algorithm isn't a black box.
+   * transfer plan, with a step-by-step trace of the payments and who
+   * settles with whom, so the algorithm isn't a black box.
    */
   getSettlementExplanation(groupId: string, requesterId: string): SettlementExplanation {
     const groupBalances = this.balances.getGroupBalances(groupId, requesterId);
@@ -87,7 +102,8 @@ export class SettlementService {
       .filter((b) => b.balance < 0)
       .sort((a, b) => a.balance - b.balance);
 
-    const { transactions, steps: rawSteps } = optimizeSettlementsWithSteps(groupBalances);
+    const solution = solveSettlements(groupBalances);
+    const rawSteps = traceSettlementSteps(groupBalances, solution.transactions);
     const nameByUserId = new Map(groupBalances.map((b) => [b.userId, b.name]));
     const steps: SettlementExplanationStep[] = rawSteps.map((s) => ({
       ...s,
@@ -97,10 +113,16 @@ export class SettlementService {
 
     return {
       rawObligationCount,
-      optimizedTransactionCount: transactions.length,
+      optimizedTransactionCount: solution.transactions.length,
+      method: solution.method,
+      isMinimal: solution.isMinimal,
+      greedyTransactionCount: solution.greedyTransactionCount,
       netBalances: groupBalances,
       creditors,
       debtors,
+      groups: solution.groups.map((ids) =>
+        ids.map((userId) => ({ userId, name: nameByUserId.get(userId) ?? null }))
+      ),
       steps,
     };
   }

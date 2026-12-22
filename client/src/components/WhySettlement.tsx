@@ -5,6 +5,39 @@ import { InlineError } from "./ErrorState";
 import { formatCurrency } from "../utils/currency";
 import type { SettlementExplanation } from "../types";
 
+function PlanReason({ data }: { data: SettlementExplanation }) {
+  return (
+    <div className="small muted" style={{ margin: "0.25rem 0 0.75rem" }}>
+      {data.method === "exact" ? (
+        <>
+          <p>
+            The group splits into smaller sets of people whose debts cancel out among themselves.
+            Settling each set separately takes {data.optimizedTransactionCount} payments. Always
+            pairing the biggest debt with the biggest credit would take {data.greedyTransactionCount}.
+          </p>
+          <ul aria-label="Who settles together">
+            {data.groups.map((people) => (
+              <li key={people[0].userId}>{people.map((p) => p.name ?? "Former member").join(", ")}</li>
+            ))}
+          </ul>
+        </>
+      ) : (
+        <p>
+          Each step pairs whoever owes the most with whoever is owed the most, and pays as much as
+          possible between them.
+        </p>
+      )}
+      {data.steps.length > 0 && (
+        <p>
+          {data.isMinimal
+            ? "No other plan can settle this group in fewer payments."
+            : "This group is too large to check every combination, so a plan with fewer payments might exist."}
+        </p>
+      )}
+    </div>
+  );
+}
+
 /**
  * Collapsible "Why this settlement?" panel. `version` should change
  * whenever the group's balances change (e.g. after recording a payment)
@@ -118,10 +151,7 @@ export function WhySettlement({ groupId, version = 0 }: { groupId: string; versi
 
               <div>
                 <h3>How the payments were chosen</h3>
-                <p className="small muted" style={{ margin: "0.25rem 0 0.75rem" }}>
-                  Each step pairs whoever owes the most with whoever is owed the most, and pays as
-                  much as possible between them.
-                </p>
+                <PlanReason data={data} />
                 {data.steps.length === 0 ? (
                   <p className="small muted">Nothing to match. Everyone's already settled.</p>
                 ) : (

@@ -20,6 +20,11 @@ const EXAMPLES: Array<{ label: string; rows: Array<[string, number]> }> = [
     label: "Flatmates",
     rows: [["Neel", 1500], ["Isha", 600], ["Dev", -300], ["Tara", -900], ["Om", -900]],
   },
+  {
+    // Two sets that cancel out: 600 = 300 + 300 and 500 = 400 + 100.
+    label: "Greedy falls short",
+    rows: [["Asha", 600], ["Ravi", 500], ["Meera", -400], ["Kabir", -300], ["Tara", -300], ["Om", -100]],
+  },
 ];
 
 let nextKey = 1;
@@ -37,6 +42,91 @@ const WHOLE_NUMBER = /^-?\d+$/;
  */
 function rupees(n: number): string {
   return `₹${Math.abs(n).toLocaleString("en-IN")}`;
+}
+
+function TransactionList({
+  label,
+  transactions,
+}: {
+  label: string;
+  transactions: AlgorithmDemoResult["transactions"];
+}) {
+  return (
+    <ul className="list" aria-label={label}>
+      {transactions.map((tx) => (
+        <li key={`${tx.from}->${tx.to}`} className="list-item">
+          <span className="transfer list-item-main">
+            <Avatar name={tx.from} size="sm" />
+            <strong>{tx.from}</strong>
+            <span className="transfer-arrow">→</span>
+            <Avatar name={tx.to} size="sm" />
+            <strong>{tx.to}</strong>
+          </span>
+          <span className="amount">{rupees(tx.amount)}</span>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** Greedy next to the exact solver, for the balances just run. */
+function BestPlan({ best }: { best: AlgorithmDemoResult["best"] }) {
+  const beatsGreedy = best.method === "exact";
+  return (
+    <section className="card">
+      <div className="card-header">
+        <div>
+          <h2>5. Can it be done in fewer?</h2>
+          <p className="small muted">
+            The exact solver looks for smaller sets of people whose balances cancel out among
+            themselves. Every separate set saves one payment.
+          </p>
+        </div>
+      </div>
+      {beatsGreedy ? (
+        <>
+          <div className="before-after" style={{ marginBottom: "1rem" }}>
+            <div className="stat-card">
+              <span className="stat-label">Greedy</span>
+              <span className="stat-value">{best.greedyTransactionCount}</span>
+              <span className="small muted">transactions</span>
+            </div>
+            <span className="arrow" aria-hidden="true">
+              →
+            </span>
+            <div className="stat-card">
+              <span className="stat-label">Exact solver</span>
+              <span className="stat-value amount-positive">{best.transactions.length}</span>
+              <span className="small muted">
+                {best.isMinimal ? "the fewest possible" : "the fewest found"}
+              </span>
+            </div>
+          </div>
+          <h3>Sets that settle among themselves</h3>
+          <ul className="small" aria-label="Sets that settle among themselves">
+            {best.groups.map((people) => (
+              <li key={people[0]}>{people.join(", ")}</li>
+            ))}
+          </ul>
+          <TransactionList label="Exact transactions" transactions={best.transactions} />
+        </>
+      ) : (
+        best.isMinimal && (
+          <p>
+            <strong>No.</strong> Greedy's {best.greedyTransactionCount}{" "}
+            {best.greedyTransactionCount === 1 ? "transaction is" : "transactions are"} already the
+            fewest possible here.
+          </p>
+        )
+      )}
+      {!best.isMinimal && (
+        <p className={beatsGreedy ? "small muted" : undefined}>
+          There are too many people here to check every combination, so a plan with fewer
+          transactions might exist.
+        </p>
+      )}
+    </section>
+  );
 }
 
 export function AlgorithmVisualizer() {
@@ -115,8 +205,8 @@ export function AlgorithmVisualizer() {
           <h1>Settlement algorithm, step by step</h1>
           <p className="muted">
             Enter each person's net balance (positive means they're owed money, negative means they
-            owe), then watch the optimizer turn it into the smallest practical set of payments. No
-            account needed.
+            owe), then watch the greedy optimizer turn it into a short set of payments, and see
+            whether an exact search can do it in fewer. No account needed.
           </p>
         </div>
       </div>
@@ -288,7 +378,7 @@ export function AlgorithmVisualizer() {
 
           <section className="card">
             <div className="card-header">
-              <h2>4. Final transactions</h2>
+              <h2>4. Greedy result</h2>
             </div>
             <div className="before-after" style={{ marginBottom: "1rem" }}>
               <div className="stat-card">
@@ -310,22 +400,11 @@ export function AlgorithmVisualizer() {
             {result.transactions.length === 0 ? (
               <p className="muted">Everyone is already settled.</p>
             ) : (
-              <ul className="list" aria-label="Final transactions">
-                {result.transactions.map((tx) => (
-                  <li key={`${tx.from}->${tx.to}`} className="list-item">
-                    <span className="transfer list-item-main">
-                      <Avatar name={tx.from} size="sm" />
-                      <strong>{tx.from}</strong>
-                      <span className="transfer-arrow">→</span>
-                      <Avatar name={tx.to} size="sm" />
-                      <strong>{tx.to}</strong>
-                    </span>
-                    <span className="amount">{rupees(tx.amount)}</span>
-                  </li>
-                ))}
-              </ul>
+              <TransactionList label="Greedy transactions" transactions={result.transactions} />
             )}
           </section>
+
+          {result.transactions.length > 0 && <BestPlan best={result.best} />}
         </>
       )}
     </div>

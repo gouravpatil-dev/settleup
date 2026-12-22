@@ -41,6 +41,17 @@ const specResult = {
     { step: 2, from: "D", to: "A", amount: 200, creditorRemainingBefore: 200, creditorRemainingAfter: 0, debtorRemainingBefore: 300, debtorRemainingAfter: 100 },
     { step: 3, from: "D", to: "B", amount: 100, creditorRemainingBefore: 100, creditorRemainingAfter: 0, debtorRemainingBefore: 100, debtorRemainingAfter: 0 },
   ],
+  best: {
+    transactions: [
+      { from: "C", to: "A", amount: 300 },
+      { from: "D", to: "A", amount: 200 },
+      { from: "D", to: "B", amount: 100 },
+    ],
+    method: "greedy",
+    isMinimal: true,
+    greedyTransactionCount: 3,
+    groups: [["C", "A", "D", "B"]],
+  },
 };
 
 const runButton = () => screen.getByRole("button", { name: "Run optimizer" });
@@ -102,14 +113,15 @@ describe("AlgorithmVisualizer", () => {
     expect(screen.getByRole("button", { name: "Remove person 2" })).toBeDisabled();
   });
 
-  it("runs the optimizer and renders all four sections from the response", async () => {
+  it("runs the optimizer and renders every section from the response", async () => {
     const fetchMock = mockApi({ "POST /algorithm/optimize": { body: specResult } });
     renderPage();
     fireEvent.click(runButton());
 
     expect(await screen.findByRole("heading", { name: /2. Creditors & debtors/ })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /3. Matching decisions/ })).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: /4. Final transactions/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /4. Greedy result/ })).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: /5. Can it be done in fewer/ })).toBeInTheDocument();
 
     // Exactly what the page sends to the live endpoint.
     expect(bodyOf(fetchMock, "POST", "/algorithm/optimize")).toEqual({
@@ -121,7 +133,7 @@ describe("AlgorithmVisualizer", () => {
       ],
     });
 
-    const finalList = screen.getByRole("list", { name: "Final transactions" });
+    const finalList = screen.getByRole("list", { name: "Greedy transactions" });
     const items = within(finalList).getAllByRole("listitem");
     expect(items).toHaveLength(3);
     expect(items[0]).toHaveTextContent(/C\s*→.*A\s*₹300$/);
@@ -134,10 +146,53 @@ describe("AlgorithmVisualizer", () => {
     mockApi({ "POST /algorithm/optimize": { body: specResult } });
     renderPage();
     fireEvent.click(runButton());
-    await screen.findByRole("heading", { name: /4. Final transactions/ });
+    await screen.findByRole("heading", { name: /4. Greedy result/ });
 
     fireEvent.change(nameInput(1), { target: { value: "Asha" } });
-    expect(screen.queryByRole("heading", { name: /4. Final transactions/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /4. Greedy result/ })).not.toBeInTheDocument();
+  });
+
+  it("says greedy is already the best when the exact solver can't beat it", async () => {
+    mockApi({ "POST /algorithm/optimize": { body: specResult } });
+    renderPage();
+    fireEvent.click(runButton());
+    expect(await screen.findByText(/3 transactions are already the fewest possible/)).toBeInTheDocument();
+    expect(screen.queryByRole("list", { name: "Exact transactions" })).not.toBeInTheDocument();
+  });
+
+  it("shows the exact plan and its separate sets when it beats greedy", async () => {
+    const best = {
+      transactions: [
+        { from: "Kabir", to: "Asha", amount: 300 },
+        { from: "Tara", to: "Asha", amount: 300 },
+        { from: "Meera", to: "Ravi", amount: 400 },
+        { from: "Om", to: "Ravi", amount: 100 },
+      ],
+      method: "exact",
+      isMinimal: true,
+      greedyTransactionCount: 5,
+      groups: [["Kabir", "Asha", "Tara"], ["Meera", "Ravi", "Om"]],
+    };
+    mockApi({ "POST /algorithm/optimize": { body: { ...specResult, best } } });
+    renderPage();
+    fireEvent.click(runButton());
+
+    const sets = await screen.findByRole("list", { name: "Sets that settle among themselves" });
+    expect(within(sets).getAllByRole("listitem").map((li) => li.textContent)).toEqual([
+      "Kabir, Asha, Tara",
+      "Meera, Ravi, Om",
+    ]);
+    expect(within(screen.getByRole("list", { name: "Exact transactions" })).getAllByRole("listitem")).toHaveLength(4);
+    expect(screen.getByText("the fewest possible")).toBeInTheDocument();
+  });
+
+  it("doesn't claim a minimum the server couldn't prove", async () => {
+    const best = { ...specResult.best, isMinimal: false };
+    mockApi({ "POST /algorithm/optimize": { body: { ...specResult, best } } });
+    renderPage();
+    fireEvent.click(runButton());
+    expect(await screen.findByText(/too many people here to check every combination/)).toBeInTheDocument();
+    expect(screen.queryByText(/fewest possible/)).not.toBeInTheDocument();
   });
 
   it("shows the server's message when a run fails", async () => {

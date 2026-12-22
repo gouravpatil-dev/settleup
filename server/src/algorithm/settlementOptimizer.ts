@@ -15,8 +15,8 @@ export interface SettlementTransaction {
  * until every balance is zero.
  *
  * This is NOT guaranteed to produce the minimum possible number of
- * transactions in every case (that's a harder problem — see Phase 13
- * in the build plan for an exact solver). It does guarantee:
+ * transactions in every case (that's a harder problem, solved in
+ * exactSettlementSolver.ts, which builds on this). It does guarantee:
  *   1. total outgoing === total incoming === total positive balance
  *   2. applying the plan zeroes out every balance
  *   3. every transaction amount is > 0
@@ -97,7 +97,14 @@ export function optimizeSettlementsWithSteps(balances: MemberBalance[]): {
   steps: SettlementStep[];
 } {
   const transactions = optimizeSettlements(balances);
+  return { transactions, steps: traceSettlementSteps(balances, transactions) };
+}
 
+/** Replays any valid plan in order, recording what each payment leaves outstanding. */
+export function traceSettlementSteps(
+  balances: MemberBalance[],
+  transactions: SettlementTransaction[]
+): SettlementStep[] {
   const creditorRemaining = new Map(
     balances.filter((b) => b.balance > 0).map((b) => [b.userId, b.balance])
   );
@@ -105,7 +112,7 @@ export function optimizeSettlementsWithSteps(balances: MemberBalance[]): {
     balances.filter((b) => b.balance < 0).map((b) => [b.userId, -b.balance])
   );
 
-  const steps: SettlementStep[] = transactions.map((tx, i) => {
+  return transactions.map((tx, i) => {
     const creditorRemainingBefore = creditorRemaining.get(tx.to) ?? 0;
     const debtorRemainingBefore = debtorRemaining.get(tx.from) ?? 0;
     const creditorRemainingAfter = creditorRemainingBefore - tx.amount;
@@ -122,6 +129,4 @@ export function optimizeSettlementsWithSteps(balances: MemberBalance[]): {
       debtorRemainingAfter,
     };
   });
-
-  return { transactions, steps };
 }

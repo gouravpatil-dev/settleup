@@ -28,6 +28,19 @@ describe("POST /api/algorithm/optimize", () => {
     expect(res.body.debtors.map((d: { id: string }) => d.id)).toEqual(["C", "D"]);
   });
 
+  it("returns the greedy plan and the best plan side by side", async () => {
+    const res = await request(app)
+      .post("/api/algorithm/optimize")
+      .send({
+        balances: [600, 500, -400, -300, -300, -100].map((balance, i) => ({ id: `P${i}`, balance })),
+      });
+    expect(res.status).toBe(200);
+    expect(res.body.transactions).toHaveLength(5);
+    expect(res.body.best).toMatchObject({ method: "exact", isMinimal: true, greedyTransactionCount: 5 });
+    expect(res.body.best.transactions).toHaveLength(4);
+    expect(res.body.best.groups).toHaveLength(2);
+  });
+
   it("rejects balances that don't net to zero (400)", async () => {
     const res = await request(app)
       .post("/api/algorithm/optimize")

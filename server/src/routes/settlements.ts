@@ -17,8 +17,8 @@ settlementsRouter.get(
   validate(groupIdParamsSchema, "params"),
   asyncHandler(async (req, res) => {
     const settlementService = new SettlementService(getDb());
-    const transactions = settlementService.getSettlementPlan(req.params.groupId, req.user!.id);
-    res.status(200).json({ transactions });
+    const plan = settlementService.getSettlementPlan(req.params.groupId, req.user!.id);
+    res.status(200).json(plan);
   })
 );
 

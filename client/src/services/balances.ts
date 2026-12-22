@@ -1,13 +1,11 @@
 import { apiFetch } from "./api";
-import type { MemberBalance, Settlement, SettlementExplanation, SettlementTransaction } from "../types";
+import type { MemberBalance, Settlement, SettlementExplanation, SettlementPlan } from "../types";
 
 export function getGroupBalances(groupId: string): Promise<{ balances: MemberBalance[] }> {
   return apiFetch(`/groups/${groupId}/balances`);
 }
 
-export function getSettlementPlan(
-  groupId: string
-): Promise<{ transactions: SettlementTransaction[] }> {
+export function getSettlementPlan(groupId: string): Promise<SettlementPlan> {
   return apiFetch(`/groups/${groupId}/settlements/plan`);
 }
 

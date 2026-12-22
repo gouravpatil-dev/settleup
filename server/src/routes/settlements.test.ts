@@ -544,3 +544,69 @@ describe("DELETE /api/groups/:groupId/settlements/:settlementId (mark as unpaid)
     expect(deleteRes.status).toBe(404);
   });
 });
+
+describe("groups where greedy isn't the best plan (exact solver)", () => {
+  it("suggests the fewest payments, explains the split, and gets there one payment at a time", async () => {
+    const names = ["Asha", "Ravi", "Meera", "Kabir", "Tara", "Om"];
+    const [asha, ravi, meera, kabir, tara, om] = await Promise.all(
+      names.map((n) => registerUser(`exact-${n.toLowerCase()}@example.com`, n))
+    );
+    const groupRes = await request(app)
+      .post("/api/groups")
+      .set("Cookie", asha.cookie)
+      .send({ name: "Exact Group" });
+    const url = `/api/groups/${groupRes.body.group.id}`;
+    for (const m of [ravi, meera, kabir, tara, om]) {
+      await request(app).post(`${url}/members`).set("Cookie", asha.cookie).send({ email: m.user.email });
+    }
+
+    // Asha is owed 600 (Kabir 300, Tara 300) and Ravi 500 (Meera 400, Om 100).
+    const pay = (payer: typeof asha, shares: Array<[typeof asha, number]>) =>
+      request(app)
+        .post(`${url}/expenses`)
+        .set("Cookie", payer.cookie)
+        .send({
+          description: "Tickets",
+          amount: shares.reduce((s, [, amount]) => s + amount, 0),
+          paidBy: payer.user.id,
+          date: "2026-09-20",
+          splitType: "exact",
+          participants: shares.map(([p, amount]) => ({ userId: p.user.id, amount })),
+        });
+    expect((await pay(asha, [[kabir, 30000], [tara, 30000]])).status).toBe(201);
+    expect((await pay(ravi, [[meera, 40000], [om, 10000]])).status).toBe(201);
+
+    const getPlan = () => request(app).get(`${url}/settlements/plan`).set("Cookie", asha.cookie);
+    const plan = await getPlan();
+    expect(plan.body).toMatchObject({ method: "exact", isMinimal: true, greedyTransactionCount: 5 });
+    expect(plan.body.transactions).toHaveLength(4);
+
+    const why = await request(app).get(`${url}/settlements/explanation`).set("Cookie", asha.cookie);
+    expect(why.body).toMatchObject({
+      method: "exact",
+      isMinimal: true,
+      optimizedTransactionCount: 4,
+      greedyTransactionCount: 5,
+    });
+    const groupNames = why.body.groups.map((g: Array<{ name: string }>) => g.map((p) => p.name).sort());
+    expect(groupNames.sort()).toEqual([
+      ["Asha", "Kabir", "Tara"],
+      ["Meera", "Om", "Ravi"],
+    ]);
+    // The explanation walks through the same plan the page suggests.
+    expect(why.body.steps.map((s: { from: string; to: string }) => [s.from, s.to])).toEqual(
+      plan.body.transactions.map((t: { from: string; to: string }) => [t.from, t.to])
+    );
+
+    for (let left = 4; left > 0; left--) {
+      const { transactions } = (await getPlan()).body;
+      expect(transactions).toHaveLength(left);
+      const { from, to, amount } = transactions[transactions.length - 1];
+      await request(app)
+        .post(`${url}/settlements`)
+        .set("Cookie", asha.cookie)
+        .send({ fromUserId: from, toUserId: to, amount, date: "2026-09-21" });
+    }
+    expect((await getPlan()).body.transactions).toEqual([]);
+  });
+});
