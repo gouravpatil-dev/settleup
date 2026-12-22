@@ -1672,3 +1672,41 @@ a.list-item:hover {
     display: none;
   }
 }
+
+/* ---------- Phase 12: receipts, recurring, export ---------- */
+
+.expense-flag {
+  margin-left: 0.35rem;
+  font-size: 0.8rem;
+}
+
+.receipt-preview {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.75rem;
+}
+
+.receipt-preview img {
+  max-width: 100%;
+  max-height: 420px;
+  border-radius: var(--radius, 10px);
+  border: 1px solid var(--color-border);
+  background: var(--color-surface-muted);
+  object-fit: contain;
+}
+
+.receipt-pdf {
+  font-size: 3rem;
+  line-height: 1;
+}
+
+.recurring-item .list-item-end {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+}
+
+.recurring-item .badge {
+  margin-left: 0.35rem;
+  vertical-align: middle;
+}

@@ -45,9 +45,51 @@ export interface Expense {
   date: string;
   category: string | null;
   notes: string | null;
+  /** Set when a recurring schedule created this expense (Phase 12). */
+  recurringId: string | null;
+  /** Receipt metadata; the file itself comes from the receipt endpoint. */
+  receipt: ReceiptInfo | null;
   createdAt: string;
   updatedAt: string;
   participants: ExpenseParticipant[];
+}
+
+// ---------- Phase 12: receipts and recurring expenses ----------
+
+export type ReceiptMimeType = "image/jpeg" | "image/png" | "image/webp" | "application/pdf";
+
+export interface ReceiptInfo {
+  mimeType: ReceiptMimeType;
+  size: number;
+  uploadedBy: string;
+  uploadedAt: string;
+}
+
+export type RecurringFrequency = "weekly" | "monthly" | "yearly";
+
+export interface RecurringExpense {
+  id: string;
+  groupId: string;
+  description: string;
+  amount: number;
+  currency: string;
+  paidBy: string;
+  splitType: SplitType;
+  participants: Array<{ userId: string; amount?: number; percentage?: number; shares?: number }>;
+  category: string | null;
+  notes: string | null;
+  frequency: RecurringFrequency;
+  interval: number;
+  startDate: string;
+  endDate: string | null;
+  occurrencesGenerated: number;
+  /** null once the schedule has passed its end date. */
+  nextDate: string | null;
+  active: boolean;
+  pausedReason: string | null;
+  createdBy: string;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface MemberBalance {
@@ -169,7 +211,13 @@ export type GroupActivityType =
   | "member.added"
   | "member.removed"
   | "group.renamed"
-  | "group.deleted";
+  | "group.deleted"
+  | "receipt.added"
+  | "receipt.removed"
+  | "recurring.created"
+  | "recurring.updated"
+  | "recurring.deleted"
+  | "recurring.generated";
 
 export interface GroupActivityEvent {
   id: string;
@@ -181,4 +229,5 @@ export interface GroupActivityEvent {
   expense?: { id: string; description: string; amount: number; currency: string };
   settlement?: { id: string; fromName: string; toName: string; amount: number };
   member?: { userId: string; name: string };
+  recurring?: { id: string; description: string; amount: number; count?: number };
 }

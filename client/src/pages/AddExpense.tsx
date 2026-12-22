@@ -1,11 +1,19 @@
 import { useState, type FormEvent } from "react";
-import { Link, useNavigate, useParams } from "react-router-dom";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useAsync } from "../hooks/useAsync";
 import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import { useToast } from "../hooks/useToast";
 import { listMembers } from "../services/groups";
-import { createExpense, type CreateExpenseParticipant } from "../services/expenses";
+import {
+  createExpense,
+  RECEIPT_ACCEPT,
+  receiptFileProblem,
+  uploadReceipt,
+  type CreateExpenseParticipant,
+} from "../services/expenses";
+import { createRecurring } from "../services/recurring";
+import { REPEAT_OPTIONS } from "../utils/recurring";
 import { errorMessage } from "../services/api";
 import { LoadingState } from "../components/LoadingState";
 import { ErrorState, InlineError } from "../components/ErrorState";
@@ -33,6 +41,7 @@ export function AddExpense() {
   const { user } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
   const { data: membersData, loading, error, refetch } = useAsync(
     () => listMembers(groupId!),
     [groupId]
@@ -49,6 +58,14 @@ export function AddExpense() {
   // null = "not touched yet", which means everyone is included.
   const [participantChoice, setParticipantIds] = useState<Set<string> | null>(null);
   const [splitValues, setSplitValues] = useState<Record<string, string>>({});
+  // Phase 12: repeat on a schedule, and/or attach a receipt.
+  const [repeat, setRepeat] = useState(() =>
+    REPEAT_OPTIONS.some((o) => o.value === searchParams.get("repeat"))
+      ? searchParams.get("repeat")!
+      : "none"
+  );
+  const [endDate, setEndDate] = useState("");
+  const [receiptFile, setReceiptFile] = useState<File | null>(null);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [triedSubmit, setTriedSubmit] = useState(false);
@@ -138,6 +155,12 @@ export function AddExpense() {
   if (selected.length === 0) problems.push("Pick at least one person to split with");
   if (!split.valid && split.message && selected.length > 0) problems.push(split.message);
 
+  const repeatOption = REPEAT_OPTIONS.find((o) => o.value === repeat) ?? REPEAT_OPTIONS[0];
+  const repeating = repeatOption.frequency !== null;
+  if (repeating && endDate && endDate < date) problems.push("The end date can't be before the first date");
+  const receiptProblem = !repeating && receiptFile ? receiptFileProblem(receiptFile) : null;
+  if (receiptProblem) problems.push(receiptProblem);
+
   const canSubmit = problems.length === 0 && !!paidBy && !submitting;
 
   async function handleSubmit(e: FormEvent) {
@@ -167,16 +190,43 @@ export function AddExpense() {
 
     setSubmitting(true);
     setSubmitError(null);
+    const common = {
+      description: description.trim(),
+      amount: amountMinor,
+      paidBy,
+      category: category.trim() || undefined,
+      splitType,
+      participants,
+    };
     try {
-      const res = await createExpense(groupId, {
-        description: description.trim(),
-        amount: amountMinor,
-        paidBy,
-        date,
-        category: category.trim() || undefined,
-        splitType,
-        participants,
-      });
+      if (repeatOption.frequency) {
+        const res = await createRecurring(groupId, {
+          ...common,
+          frequency: repeatOption.frequency,
+          interval: repeatOption.interval,
+          startDate: date,
+          endDate: endDate || undefined,
+        });
+        const added = res.generated.length;
+        toast.success(
+          `"${res.recurring.description}" will repeat ${repeatOption.label.toLowerCase()}` +
+            (added > 0 ? ` (${added} added so far)` : "")
+        );
+        navigate(`/groups/${groupId}/recurring`);
+        return;
+      }
+
+      const res = await createExpense(groupId, { ...common, date });
+      if (receiptFile) {
+        try {
+          await uploadReceipt(groupId, res.expense.id, receiptFile);
+        } catch (err) {
+          // The expense is saved; don't lose it over the attachment.
+          toast.error(`Expense saved, but the receipt didn't upload: ${errorMessage(err, "please try again")}`);
+          navigate(`/groups/${groupId}/expenses/${res.expense.id}`);
+          return;
+        }
+      }
       toast.success(`Added "${res.expense.description}" (${formatCurrency(res.expense.amount)})`);
       navigate(`/groups/${groupId}`);
     } catch (err) {
@@ -247,7 +297,7 @@ export function AddExpense() {
 
           <div className="field-row">
             <label className="field">
-              Date
+              {repeating ? "First date" : "Date"}
               <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
             </label>
             <label className="field">
@@ -260,6 +310,49 @@ export function AddExpense() {
                 placeholder="Food, travel, rent…"
               />
             </label>
+          </div>
+
+          <div className="field-row">
+            <label className="field">
+              Repeat
+              <select value={repeat} onChange={(e) => setRepeat(e.target.value)}>
+                {REPEAT_OPTIONS.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+              {repeating && (
+                <span className="field-hint">
+                  Added automatically on each date, starting with the first date.
+                </span>
+              )}
+            </label>
+            {repeating ? (
+              <label className="field">
+                Ends (optional)
+                <input
+                  type="date"
+                  value={endDate}
+                  min={date}
+                  onChange={(e) => setEndDate(e.target.value)}
+                />
+                <span className="field-hint">Leave empty to keep going until you stop it.</span>
+              </label>
+            ) : (
+              <label className="field">
+                Receipt (optional)
+                <input
+                  type="file"
+                  accept={RECEIPT_ACCEPT}
+                  onChange={(e) => setReceiptFile(e.target.files?.[0] ?? null)}
+                  aria-invalid={!!receiptProblem}
+                />
+                <span className="field-hint">
+                  {receiptProblem ?? "Photo or PDF of the bill, up to 2 MB."}
+                </span>
+              </label>
+            )}
           </div>
         </section>
 
@@ -356,7 +449,8 @@ export function AddExpense() {
           </strong>
           <span className="small muted">
             {payerName} paid, split {activeType.label.toLowerCase()} between {selected.length}{" "}
-            {selected.length === 1 ? "person" : "people"}.
+            {selected.length === 1 ? "person" : "people"}
+            {repeating ? `, ${repeatOption.label.toLowerCase()}` : ""}.
           </span>
         </section>
 
@@ -367,7 +461,7 @@ export function AddExpense() {
 
         <div className="page-actions">
           <SubmitButton busy={submitting} busyLabel="Saving…" disabled={submitting}>
-            Save expense
+            {repeating ? "Save recurring expense" : "Save expense"}
           </SubmitButton>
           <Link to={`/groups/${groupId}`} className="btn btn-ghost">
             Cancel

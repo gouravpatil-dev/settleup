@@ -1,5 +1,7 @@
 import { Link, useParams } from "react-router-dom";
 import { useAsync } from "../hooks/useAsync";
+import { useAuth } from "../hooks/useAuth";
+import { ReceiptPanel } from "../components/ReceiptPanel";
 import { useLiveRefresh } from "../hooks/useLiveRefresh";
 import { getExpense } from "../services/expenses";
 import { listMembers } from "../services/groups";
@@ -31,6 +33,7 @@ export function ExpenseDetails() {
     [groupId, expenseId]
   );
   useLiveRefresh(refetch, groupId);
+  const { user } = useAuth();
 
   if (loading) return <LoadingState label="Loading expense…" />;
   if (error) return <ErrorState message={error} onRetry={refetch} />;
@@ -39,6 +42,9 @@ export function ExpenseDetails() {
   const { expense, members } = data;
   const nameByUserId = new Map(members.map((m) => [m.userId, m.name]));
   const payer = nameByUserId.get(expense.paidBy) ?? "Former member";
+  const isOwner = members.some((m) => m.userId === user?.id && m.role === "owner");
+  const canManageReceipt =
+    !expense.receipt || expense.receipt.uploadedBy === user?.id || isOwner;
 
   return (
     <div className="page" style={{ maxWidth: 720 }}>
@@ -55,6 +61,14 @@ export function ExpenseDetails() {
               <>
                 {" · "}
                 <span className="badge">{expense.category}</span>
+              </>
+            )}
+            {expense.recurringId && (
+              <>
+                {" · "}
+                <Link to={`/groups/${groupId}/recurring`} className="badge badge-primary">
+                  🔁 Repeats
+                </Link>
               </>
             )}
           </p>
@@ -74,6 +88,16 @@ export function ExpenseDetails() {
           </span>
         </div>
       </section>
+
+      <ReceiptPanel
+        groupId={groupId!}
+        expense={expense}
+        canManage={canManageReceipt}
+        uploaderName={
+          expense.receipt ? (nameByUserId.get(expense.receipt.uploadedBy) ?? "a former member") : null
+        }
+        onChanged={refetch}
+      />
 
       {expense.notes && (
         <section className="card">

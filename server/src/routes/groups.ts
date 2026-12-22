@@ -8,6 +8,9 @@ import { expensesRouter } from "./expenses.js";
 import { balancesRouter } from "./balances.js";
 import { settlementsRouter } from "./settlements.js";
 import { analyticsRouter } from "./analytics.js";
+import { recurringRouter } from "./recurring.js";
+import { exportsRouter } from "./exports.js";
+import { runDueRecurringExpenses } from "../recurring/runDue.js";
 import { publishActivity } from "../realtime/publishActivity.js";
 import {
   createGroupSchema,
@@ -22,10 +25,22 @@ export const groupsRouter = Router();
 // Every route below requires a valid session.
 groupsRouter.use(requireAuth);
 
+// Phase 12: before anything reads a group, create any recurring
+// expenses that have fallen due, so every page and total is current
+// even if the hourly job hasn't run (e.g. the host was asleep).
+// Cheap: one indexed query when nothing is due.
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+groupsRouter.use("/:groupId", (req, _res, next) => {
+  if (UUID.test(req.params.groupId)) runDueRecurringExpenses(getDb(), req.params.groupId);
+  next();
+});
+
 groupsRouter.use("/:groupId/expenses", expensesRouter);
 groupsRouter.use("/:groupId/balances", balancesRouter);
 groupsRouter.use("/:groupId/settlements", settlementsRouter);
 groupsRouter.use("/:groupId/analytics", analyticsRouter);
+groupsRouter.use("/:groupId/recurring", recurringRouter);
+groupsRouter.use("/:groupId/export", exportsRouter);
 
 groupsRouter.post(
   "/",
