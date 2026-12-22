@@ -66,4 +66,34 @@ describe("runMigrations", () => {
         .run("m2", "g1", "u1")
     ).toThrow();
   });
+
+  it("Phase 12: adds receipts, recurring schedules, and blocks a duplicate occurrence", () => {
+    const db = freshDb();
+    runMigrations(db);
+    db.prepare("INSERT INTO users (id, email, name, password_hash) VALUES ('u1', 'a@x.com', 'A', 'h')").run();
+    db.prepare("INSERT INTO groups (id, name, created_by) VALUES ('g1', 'Flat', 'u1')").run();
+    db.prepare(
+      `INSERT INTO recurring_expenses (id, group_id, description, amount, paid_by, split_type,
+         participants_json, frequency, start_date, created_by)
+       VALUES ('r1', 'g1', 'Rent', 100, 'u1', 'equal', '[]', 'monthly', '2026-01-01', 'u1')`
+    ).run();
+    const insertExpense = db.prepare(
+      `INSERT INTO expenses (id, group_id, description, amount, paid_by, split_type, expense_date, recurring_id)
+       VALUES (?, 'g1', 'Rent', 100, 'u1', 'equal', '2026-01-01', ?)`
+    );
+    insertExpense.run("e1", "r1");
+    expect(() => insertExpense.run("e2", "r1")).toThrow(/UNIQUE/);
+    // Ordinary expenses on the same day are unaffected.
+    insertExpense.run("e3", null);
+    insertExpense.run("e4", null);
+
+    db.prepare(
+      "INSERT INTO expense_receipts (expense_id, mime_type, size_bytes, data, uploaded_by) VALUES ('e1', 'image/png', 1, x'00', 'u1')"
+    ).run();
+    db.prepare("DELETE FROM recurring_expenses WHERE id = 'r1'").run();
+    const e1 = db.prepare("SELECT recurring_id FROM expenses WHERE id = 'e1'").get() as { recurring_id: string | null };
+    expect(e1.recurring_id).toBeNull();
+    db.prepare("DELETE FROM expenses WHERE id = 'e1'").run();
+    expect((db.prepare("SELECT COUNT(*) AS c FROM expense_receipts").get() as { c: number }).c).toBe(0);
+  });
 });

@@ -62,6 +62,36 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
   return res.json() as Promise<T>;
 }
 
+/**
+ * Like apiFetch, for endpoints that return a file (a receipt, a CSV)
+ * rather than JSON. Errors still come back as JSON and become ApiError.
+ */
+export async function apiFetchBlob(path: string): Promise<{ blob: Blob; filename: string | null }> {
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, { credentials: "include" });
+  } catch {
+    throw new ApiError(
+      "Can't reach the SettleUp server. Check your connection and that the server is running.",
+      0
+    );
+  }
+  if (!res.ok) {
+    let message = `Request failed with status ${res.status}`;
+    try {
+      const body = await res.json();
+      if (body?.error?.message) message = body.error.message;
+    } catch {
+      // no JSON body
+    }
+    if (res.status >= 500) message = "Something went wrong on our side. Please try again in a moment.";
+    throw new ApiError(message, res.status);
+  }
+  const disposition = res.headers.get("Content-Disposition") ?? "";
+  const filename = /filename="([^"]+)"/.exec(disposition)?.[1] ?? null;
+  return { blob: await res.blob(), filename };
+}
+
 /** Turns anything thrown into a message that's safe to show a user. */
 export function errorMessage(err: unknown, fallback: string): string {
   if (err instanceof ApiError) return err.message;
