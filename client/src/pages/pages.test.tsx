@@ -112,14 +112,38 @@ describe("Balances", () => {
     },
   ];
 
-  function setup() {
+  const quality = { method: "greedy", isMinimal: true, greedyTransactionCount: 1 };
+
+  function setup(overrides: Record<string, unknown> = {}) {
     return mockApi({
       "/auth/me": { body: { user: bob } },
       "/groups/g1": { body: { group } },
       "/groups/g1/members": { body: { members } },
       "/groups/g1/balances": { body: { balances } },
+      "/groups/g1/settlements/explanation": {
+        body: {
+          rawObligationCount: 9,
+          optimizedTransactionCount: 1,
+          netBalances: balances,
+          creditors: [balances[0]],
+          debtors: [balances[1]],
+          groups: [[{ userId: bob.id, name: bob.name }, { userId: alice.id, name: alice.name }]],
+          steps: [
+            {
+              ...plan[0],
+              step: 1,
+              creditorRemainingBefore: 60000,
+              creditorRemainingAfter: 0,
+              debtorRemainingBefore: 60000,
+              debtorRemainingAfter: 0,
+            },
+          ],
+          ...quality,
+          ...overrides,
+        },
+      },
       "/groups/g1/settlements": { body: { settlements: history } },
-      "/groups/g1/settlements/plan": { body: { transactions: plan } },
+      "/groups/g1/settlements/plan": { body: { transactions: plan, ...quality, ...overrides } },
       "POST /groups/g1/settlements": { status: 201, body: { settlement: {} } },
       "DELETE /groups/g1/settlements/s1": { status: 204 },
     });
@@ -128,7 +152,26 @@ describe("Balances", () => {
   it("shows the suggested payments straight away, without an extra click", async () => {
     setup();
     renderAt("/groups/g1/balances");
+    expect(
+      await screen.findByText("1 payment settles the whole group. That's the fewest possible.")
+    ).toBeInTheDocument();
+  });
+
+  it("doesn't call a plan the fewest possible when the server couldn't prove it", async () => {
+    setup({ isMinimal: false });
+    renderAt("/groups/g1/balances");
     expect(await screen.findByText("1 payment settles the whole group.")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Why this settlement/ }));
+    expect(await screen.findByText(/too large to check every combination/)).toBeInTheDocument();
+  });
+
+  it("explains who settles together when the exact plan beats greedy", async () => {
+    setup({ method: "exact", optimizedTransactionCount: 4, greedyTransactionCount: 5 });
+    renderAt("/groups/g1/balances");
+    fireEvent.click(await screen.findByRole("button", { name: /Why this settlement/ }));
+    expect(await screen.findByText(/separately takes 4 payments/)).toHaveTextContent(/would take 5\./);
+    expect(screen.getByRole("list", { name: "Who settles together" })).toHaveTextContent("Bob Shah, Alice Rao");
+    expect(screen.getByText(/No other plan can settle this group in fewer/)).toBeInTheDocument();
   });
 
   it("refuses to record more than is owed", async () => {

@@ -40,6 +40,7 @@ async function fetchSettlementPageData(groupId: string) {
     history: historyRes.settlements,
     members: membersRes.members,
     plan: planRes.transactions,
+    planIsMinimal: planRes.isMinimal,
   };
 }
 
@@ -71,7 +72,7 @@ export function Balances() {
   if (error) return <ErrorState message={error} onRetry={refetch} />;
   if (!data) return null;
 
-  const { group, balances, history, members, plan } = data;
+  const { group, balances, history, members, plan, planIsMinimal } = data;
   const nameOf = (id: string, fallback?: string | null) =>
     fallback ?? members.find((m) => m.userId === id)?.name ?? "Former member";
   const sorted = [...balances].sort((a, b) => b.balance - a.balance);
@@ -151,7 +152,7 @@ export function Balances() {
       <div className="page-header">
         <div>
           <h1>Balances</h1>
-          <p className="muted">Who owes what in {group.name}, and the fewest payments to settle it.</p>
+          <p className="muted">Who owes what in {group.name}, and how to settle it in as few payments as possible.</p>
         </div>
       </div>
 
@@ -207,7 +208,8 @@ export function Balances() {
               <h2>Suggested payments</h2>
               {plan.length > 0 && (
                 <p className="small muted">
-                  {plan.length} {plan.length === 1 ? "payment" : "payments"} settles the whole group.
+                  {plan.length === 1 ? "1 payment settles" : `${plan.length} payments settle`} the whole
+                  group.{planIsMinimal && " That's the fewest possible."}
                 </p>
               )}
             </div>
