@@ -4,7 +4,7 @@ import { GroupRepository } from "../repositories/GroupRepository.js";
 import { realtimeBus, type GroupActivityEvent } from "./groupEvents.js";
 
 type Details = Pick<GroupActivityEvent, "type"> &
-  Partial<Pick<GroupActivityEvent, "expense" | "settlement" | "member" | "groupName" | "recurring">>;
+  Partial<Pick<GroupActivityEvent, "expense" | "settlement" | "member" | "groupName" | "recurring" | "rule">>;
 
 /**
  * Called by a route after its write succeeded. Fills in the actor from

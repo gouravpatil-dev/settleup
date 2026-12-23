@@ -105,6 +105,8 @@ export interface SettlementTransaction {
   amount: number;
   fromName: string | null;
   toName: string | null;
+  /** True when these two shouldn't pay each other, but there's no other way to settle. */
+  breaksRule: boolean;
 }
 
 /** Which plan the server picked, and what it knows about it. */
@@ -115,7 +117,23 @@ export interface PlanQuality {
   greedyTransactionCount: number;
 }
 
-export interface SettlementPlan extends PlanQuality {
+/** Phase 14: how the group's payment rules affected its plan. */
+export interface RuleEffect {
+  changedByRules: boolean;
+  /** Payments needed if there were no rules. */
+  unrestrictedTransactionCount: number;
+}
+
+/** These two shouldn't pay each other, in either direction. */
+export interface PaymentRule {
+  id: string;
+  groupId: string;
+  people: [{ userId: string; name: string }, { userId: string; name: string }];
+  createdBy: string;
+  createdAt: string;
+}
+
+export interface SettlementPlan extends PlanQuality, RuleEffect {
   transactions: SettlementTransaction[];
 }
 
@@ -141,7 +159,7 @@ export interface SettlementExplanationStep extends SettlementTransaction {
   debtorRemainingAfter: number;
 }
 
-export interface SettlementExplanation extends PlanQuality {
+export interface SettlementExplanation extends PlanQuality, RuleEffect {
   rawObligationCount: number;
   optimizedTransactionCount: number;
   netBalances: MemberBalance[];
@@ -235,7 +253,9 @@ export type GroupActivityType =
   | "recurring.created"
   | "recurring.updated"
   | "recurring.deleted"
-  | "recurring.generated";
+  | "recurring.generated"
+  | "rule.added"
+  | "rule.removed";
 
 export interface GroupActivityEvent {
   id: string;
@@ -248,4 +268,5 @@ export interface GroupActivityEvent {
   settlement?: { id: string; fromName: string; toName: string; amount: number };
   member?: { userId: string; name: string };
   recurring?: { id: string; description: string; amount: number; count?: number };
+  rule?: { id: string; names: [string, string] };
 }

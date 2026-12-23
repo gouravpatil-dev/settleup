@@ -151,7 +151,7 @@ function splitIntoZeroSumGroups(people: MemberBalance[]): MemberBalance[][] {
 }
 
 /** The clusters of people linked by payments, in order of first payment. */
-function connectedGroups(transactions: SettlementTransaction[]): string[][] {
+export function connectedGroups(transactions: SettlementTransaction[]): string[][] {
   let groups: string[][] = [];
   for (const { from, to } of transactions) {
     const touching = groups.filter((g) => g.includes(from) || g.includes(to));

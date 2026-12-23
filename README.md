@@ -4,12 +4,11 @@ A group expense-sharing and debt-settlement app. The core technical
 piece is the settlement optimizer, which turns a group's raw
 expense obligations into a reduced set of final payments.
 
-**Status: Phase 13 (Exact-solver optimizer) complete.** Groups now get
-the fewest payments that can settle them, not just a short list, and
-the public visualizer shows the greedy optimizer next to the exact
-one. The plan is to build the remaining phases in order (14 through
-22), with demo mode (Phase 19) and deployment (Phase 21) in their
-normal place.
+**Status: Phase 14 (Payment rules) complete.** A group can now keep two
+people from being asked to pay each other, and the settlement plan works
+around it with as few payments as possible. The plan is to build the
+remaining phases in order (15 through 22), with demo mode (Phase 19) and
+deployment (Phase 21) in their normal place.
 
 ## Stack
 
@@ -52,6 +51,49 @@ npm run build       # production build → client/dist
 
 The frontend calls the backend at `http://localhost:4000/api` by
 default; override with `VITE_API_URL` if needed.
+
+## What's built (Phase 14)
+
+The surviving notes list "advanced constraints" as an unnumbered item
+that builds on the solver, so it comes right after it. The scope below
+is a design decision.
+
+- **Payment rules:** "Asha and Meera don't pay each other". A rule works
+  in both directions and is visible to the whole group.
+  `GET/POST /api/groups/:groupId/payment-rules` (body
+  `{ userIds: [a, b] }`) and `DELETE .../payment-rules/:ruleId`.
+- **Who can change them:** a member can add rules about themselves, and
+  the group owner can add any. Whoever added a rule, or the owner, can
+  remove it (the same rule as undoing a payment). Rules go when either
+  person leaves the group.
+- **Constrained solver**
+  (`server/src/algorithm/constrainedSettlementSolver.ts`), a pure
+  function around the Phase 13 solver. If the usual best plan already
+  follows the rules, it's used unchanged. Otherwise it splits the group
+  into as many sets as possible that each cancel out *and* can settle
+  among themselves within the rules. Maximum flow decides whether a set
+  can.
+- **When the rules can't be followed** (for example, a group of two who
+  don't pay each other), the plan still settles everyone. The payments
+  that go against a rule are marked "Against a rule" and carry the
+  smallest total amount possible. Nobody is ever asked to pass on
+  someone else's money.
+- **Rules shape suggestions only.** A payment that did happen between
+  the two can still be recorded.
+- The plan and explanation endpoints add `changedByRules`,
+  `unrestrictedTransactionCount`, and `breaksRule` on each payment.
+  `isMinimal` now means the fewest payments that follow the rules.
+- **Size limit:** when rules change the plan, the exact search covers up
+  to 14 unsettled people (about 15 ms in the heaviest case measured).
+  Past that the plan still follows the rules, but isn't claimed to be
+  the fewest unless that's proven.
+- **UI:** a Payment rules card on the Balances page, and a line in "Why
+  this settlement?" when rules changed the plan. Adding or removing a
+  rule updates other members' pages live (`rule.added`, `rule.removed`).
+- **Tests:** 249 server tests (20 new) and 110 client tests (6 new). The
+  solver is checked against a separate brute-force search on 500 random
+  groups with random rules. Also checked in Chrome with two people
+  logged in, at desktop and phone widths.
 
 ## What's built (Phase 13)
 
@@ -638,6 +680,9 @@ written down in that phase's section below.
   reset
 - With more than 18 people left after exact pairs are removed, the
   settlement plan is short but not always provably the fewest
+- Payment rules only cover pairs. There's no limit on how many payments
+  one person makes or how large a payment can be, and the public
+  visualizer doesn't have rules
 - No PDF export (CSV only), and one receipt per expense
 - Receipts live in the database, which is fine at 2 MB each for a
   small app but would move to object storage (e.g. S3) at scale

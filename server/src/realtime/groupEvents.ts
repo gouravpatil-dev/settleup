@@ -30,7 +30,10 @@ export type GroupActivityType =
   | "recurring.created"
   | "recurring.updated"
   | "recurring.deleted"
-  | "recurring.generated";
+  | "recurring.generated"
+  // Phase 14
+  | "rule.added"
+  | "rule.removed";
 
 export interface GroupActivityEvent {
   /** Unique per event, so clients can ignore a duplicate delivery. */
@@ -45,6 +48,7 @@ export interface GroupActivityEvent {
   member?: { userId: string; name: string };
   /** recurring.*: the schedule. For recurring.generated, how many expenses it just added. */
   recurring?: { id: string; description: string; amount: number; count?: number };
+  rule?: { id: string; names: [string, string] };
 }
 
 export interface PublishedGroupEvent {
