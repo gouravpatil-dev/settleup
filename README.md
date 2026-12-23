@@ -4,13 +4,12 @@ A group expense-sharing and debt-settlement app. The core technical
 piece is the settlement optimizer, which turns a group's raw
 expense obligations into a reduced set of final payments.
 
-**Status: Phase 12 (Receipts, CSV export and recurring expenses)
-complete.** Expenses can carry a photo or PDF of the bill, a group's
-expenses and payments download as CSV for Excel or Google Sheets, and
-regular bills like rent repeat on a schedule and are added
-automatically. The plan is to build the remaining phases in order
-(13 through 22), with demo mode (Phase 19) and deployment (Phase 21)
-in their normal place.
+**Status: Phase 13 (Exact-solver optimizer) complete.** Groups now get
+the fewest payments that can settle them, not just a short list, and
+the public visualizer shows the greedy optimizer next to the exact
+one. The plan is to build the remaining phases in order (14 through
+22), with demo mode (Phase 19) and deployment (Phase 21) in their
+normal place.
 
 ## Stack
 
@@ -53,6 +52,41 @@ npm run build       # production build → client/dist
 
 The frontend calls the backend at `http://localhost:4000/api` by
 default; override with `VITE_API_URL` if needed.
+
+## What's built (Phase 13)
+
+The notes only name this phase "exact-solver optimizer", so the scope
+below is a design decision.
+
+- **Exact solver** (`server/src/algorithm/exactSettlementSolver.ts`),
+  a pure function like the rest of the algorithm code. People whose
+  balances sum to zero can settle among themselves in one payment
+  fewer than there are people, so the fewest payments comes from
+  splitting the group into as many zero-sum sets as possible. It finds
+  that split with dynamic programming over subsets.
+- **Example where greedy loses:** +600, +500, -400, -300, -300, -100.
+  Greedy needs 5 payments. The exact solver sees that 600 = 300 + 300
+  and 500 = 400 + 100, and needs 4.
+- **Real groups use it.** `GET .../settlements/plan` and
+  `.../settlements/explanation` return the best plan, plus `method`
+  (`greedy` or `exact`), `isMinimal` and `greedyTransactionCount`. The
+  explanation also lists `groups`, the sets of people who settle among
+  themselves. When greedy already ties the minimum its plan is kept,
+  so suggestions only change where they get shorter.
+- **Large groups are safe.** The problem is NP-hard and the search
+  doubles with each person, so it's capped at 18 people, counted after
+  settled members and exact pairs (one owes exactly what another is
+  owed) are taken out. The cap's worst case measured about 20 ms.
+  Past it, the app uses the shorter of greedy and pairs-then-greedy.
+- **"Fewest possible" is only claimed when proven.** `isMinimal` is
+  true when the search ran, or when a plan meets a lower bound that no
+  plan can beat. Otherwise the UI says a shorter plan might exist.
+- **Visualizer:** `POST /api/algorithm/optimize` keeps its greedy
+  fields and adds `best`. The page has a new section, "Can it be done
+  in fewer?", and a "Greedy falls short" example.
+- **Tests:** 229 server tests (13 new) and 104 client tests (5 new).
+  The solver is checked against a separate brute-force search on 400
+  random groups.
 
 ## What's built (Phase 12)
 
@@ -602,8 +636,8 @@ written down in that phase's section below.
 - No expense update/delete, either in the API or the UI
 - No CSRF protection, no rate limiting, no email verification/password
   reset
-- The optimizer is greedy only — no exact/minimal-transaction-count
-  solver
+- With more than 18 people left after exact pairs are removed, the
+  settlement plan is short but not always provably the fewest
 - No PDF export (CSV only), and one receipt per expense
 - Receipts live in the database, which is fine at 2 MB each for a
   small app but would move to object storage (e.g. S3) at scale
@@ -615,8 +649,6 @@ written down in that phase's section below.
   INR expenses, but the API accepts other currency codes, and those
   would be added as if they were INR (this applies to balances too)
 - No deployment yet — see the scope note above for what's next
-- The visualizer only runs the greedy optimizer; there's no
-  side-by-side with an exact solver
 - No demo data yet (Phase 19), so a new visitor has to register and
   create a group to see the main app
 - Live updates are in-process: with more than one server instance,

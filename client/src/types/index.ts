@@ -107,6 +107,18 @@ export interface SettlementTransaction {
   toName: string | null;
 }
 
+/** Which plan the server picked, and what it knows about it. */
+export interface PlanQuality {
+  method: "greedy" | "exact";
+  /** True when no plan with fewer payments can exist. */
+  isMinimal: boolean;
+  greedyTransactionCount: number;
+}
+
+export interface SettlementPlan extends PlanQuality {
+  transactions: SettlementTransaction[];
+}
+
 export interface Settlement {
   id: string;
   groupId: string;
@@ -129,12 +141,13 @@ export interface SettlementExplanationStep extends SettlementTransaction {
   debtorRemainingAfter: number;
 }
 
-export interface SettlementExplanation {
+export interface SettlementExplanation extends PlanQuality {
   rawObligationCount: number;
   optimizedTransactionCount: number;
   netBalances: MemberBalance[];
   creditors: MemberBalance[];
   debtors: MemberBalance[];
+  groups: Array<Array<{ userId: string; name: string | null }>>;
   steps: SettlementExplanationStep[];
 }
 
@@ -155,6 +168,11 @@ export interface AlgorithmDemoResult {
   debtors: Array<{ id: string; balance: number }>;
   transactions: Array<{ from: string; to: string; amount: number }>;
   steps: AlgorithmDemoStep[];
+  /** The best plan the server can find. The fields above are always greedy's. */
+  best: PlanQuality & {
+    transactions: Array<{ from: string; to: string; amount: number }>;
+    groups: string[][];
+  };
 }
 
 // ---------- Phase 10: analytics ----------

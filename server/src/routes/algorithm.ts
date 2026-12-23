@@ -3,6 +3,7 @@ import { validate } from "../middleware/validate.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
 import { optimizeBalancesSchema } from "../schemas/algorithmSchemas.js";
 import { optimizeSettlementsWithSteps } from "../algorithm/settlementOptimizer.js";
+import { solveSettlements } from "../algorithm/exactSettlementSolver.js";
 import type { MemberBalance } from "../algorithm/balanceCalculator.js";
 
 // Deliberately NOT mounted under groupsRouter: this is a public,
@@ -32,6 +33,8 @@ algorithmRouter.post(
       debtors,
       transactions,
       steps,
+      // The top-level plan is always greedy's; this is the best one.
+      best: solveSettlements(balances),
     });
   })
 );
