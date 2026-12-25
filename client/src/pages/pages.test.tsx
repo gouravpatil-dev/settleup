@@ -95,7 +95,7 @@ describe("Balances", () => {
     { userId: alice.id, balance: 60000, name: alice.name, email: alice.email },
     { userId: bob.id, balance: -60000, name: bob.name, email: bob.email },
   ];
-  const plan = [{ from: bob.id, to: alice.id, amount: 60000, fromName: bob.name, toName: alice.name }];
+  const plan = [{ from: bob.id, to: alice.id, amount: 60000, fromName: bob.name, toName: alice.name, breaksRule: false }];
   const history = [
     {
       id: "s1",
@@ -112,7 +112,7 @@ describe("Balances", () => {
     },
   ];
 
-  const quality = { method: "greedy", isMinimal: true, greedyTransactionCount: 1 };
+  const quality = { method: "greedy", isMinimal: true, greedyTransactionCount: 1, changedByRules: false, unrestrictedTransactionCount: 1 };
 
   function setup(overrides: Record<string, unknown> = {}) {
     return mockApi({
@@ -143,6 +143,7 @@ describe("Balances", () => {
         },
       },
       "/groups/g1/settlements": { body: { settlements: history } },
+      "/groups/g1/payment-rules": { body: { rules: [] } },
       "/groups/g1/settlements/plan": { body: { transactions: plan, ...quality, ...overrides } },
       "POST /groups/g1/settlements": { status: 201, body: { settlement: {} } },
       "DELETE /groups/g1/settlements/s1": { status: 204 },

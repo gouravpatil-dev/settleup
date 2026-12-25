@@ -10,6 +10,7 @@ import { settlementsRouter } from "./settlements.js";
 import { analyticsRouter } from "./analytics.js";
 import { recurringRouter } from "./recurring.js";
 import { exportsRouter } from "./exports.js";
+import { paymentRulesRouter } from "./paymentRules.js";
 import { runDueRecurringExpenses } from "../recurring/runDue.js";
 import { publishActivity } from "../realtime/publishActivity.js";
 import {
@@ -41,6 +42,7 @@ groupsRouter.use("/:groupId/settlements", settlementsRouter);
 groupsRouter.use("/:groupId/analytics", analyticsRouter);
 groupsRouter.use("/:groupId/recurring", recurringRouter);
 groupsRouter.use("/:groupId/export", exportsRouter);
+groupsRouter.use("/:groupId/payment-rules", paymentRulesRouter);
 
 groupsRouter.post(
   "/",

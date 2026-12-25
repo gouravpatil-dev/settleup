@@ -13,7 +13,9 @@ import {
   deleteSettlement,
 } from "../services/balances";
 import { getGroup, listMembers } from "../services/groups";
+import { listPaymentRules } from "../services/paymentRules";
 import { errorMessage } from "../services/api";
+import { PaymentRules } from "../components/PaymentRules";
 import { WhySettlement } from "../components/WhySettlement";
 import { LoadingState } from "../components/LoadingState";
 import { ErrorState, InlineError } from "../components/ErrorState";
@@ -27,12 +29,13 @@ import type { SettlementTransaction } from "../types";
 async function fetchSettlementPageData(groupId: string) {
   // The plan is cheap to compute, so load it with everything else
   // instead of hiding it behind an "Optimize" click.
-  const [groupRes, balancesRes, historyRes, membersRes, planRes] = await Promise.all([
+  const [groupRes, balancesRes, historyRes, membersRes, planRes, rulesRes] = await Promise.all([
     getGroup(groupId),
     getGroupBalances(groupId),
     listSettlementHistory(groupId),
     listMembers(groupId),
     getSettlementPlan(groupId),
+    listPaymentRules(groupId),
   ]);
   return {
     group: groupRes.group,
@@ -41,6 +44,8 @@ async function fetchSettlementPageData(groupId: string) {
     members: membersRes.members,
     plan: planRes.transactions,
     planIsMinimal: planRes.isMinimal,
+    planChangedByRules: planRes.changedByRules,
+    rules: rulesRes.rules,
   };
 }
 
@@ -72,7 +77,7 @@ export function Balances() {
   if (error) return <ErrorState message={error} onRetry={refetch} />;
   if (!data) return null;
 
-  const { group, balances, history, members, plan, planIsMinimal } = data;
+  const { group, balances, history, members, plan, planIsMinimal, planChangedByRules, rules } = data;
   const nameOf = (id: string, fallback?: string | null) =>
     fallback ?? members.find((m) => m.userId === id)?.name ?? "Former member";
   const sorted = [...balances].sort((a, b) => b.balance - a.balance);
@@ -209,7 +214,10 @@ export function Balances() {
               {plan.length > 0 && (
                 <p className="small muted">
                   {plan.length === 1 ? "1 payment settles" : `${plan.length} payments settle`} the whole
-                  group.{planIsMinimal && " That's the fewest possible."}
+                  group.{planIsMinimal &&
+                    (planChangedByRules
+                      ? " That's the fewest possible with your group's payment rules."
+                      : " That's the fewest possible.")}
                 </p>
               )}
             </div>
@@ -235,6 +243,12 @@ export function Balances() {
                       <span className="amount" style={{ marginTop: "0.2rem" }}>
                         {formatCurrency(tx.amount)}
                       </span>
+                      {tx.breaksRule && (
+                        <span className="small muted">
+                          <span className="badge badge-danger">Against a rule</span> There's no way to
+                          settle up without this payment.
+                        </span>
+                      )}
                     </span>
                     <span className="list-item-end">
                       {!isMarking && (
@@ -295,6 +309,17 @@ export function Balances() {
       </div>
 
       {groupId && <WhySettlement groupId={groupId} version={version} />}
+
+      {groupId && user && (
+        <PaymentRules
+          groupId={groupId}
+          rules={rules}
+          members={members}
+          myId={user.id}
+          isOwner={isOwner}
+          onChange={reload}
+        />
+      )}
 
       <section className="card">
         <div className="card-header">

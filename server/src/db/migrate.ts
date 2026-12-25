@@ -176,6 +176,31 @@ const migrations: Migration[] = [
       `);
     },
   },
+  {
+    // Phase 14: pairs of members who shouldn't be asked to pay each other.
+    id: "0006_payment_rules",
+    up: (db) => {
+      db.exec(`
+        -- A rule works in both directions, so each pair is stored once,
+        -- smaller id first. Referencing the memberships (not the users)
+        -- drops a person's rules when they leave the group.
+        CREATE TABLE payment_rules (
+          id TEXT PRIMARY KEY,
+          group_id TEXT NOT NULL,
+          user_a TEXT NOT NULL,
+          user_b TEXT NOT NULL,
+          created_by TEXT NOT NULL REFERENCES users(id),
+          created_at TEXT NOT NULL DEFAULT (datetime('now')),
+          CHECK (user_a < user_b),
+          UNIQUE (group_id, user_a, user_b),
+          FOREIGN KEY (group_id, user_a) REFERENCES group_members(group_id, user_id) ON DELETE CASCADE,
+          FOREIGN KEY (group_id, user_b) REFERENCES group_members(group_id, user_id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX idx_payment_rules_user_b ON payment_rules(group_id, user_b);
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

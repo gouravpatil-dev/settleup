@@ -211,6 +211,24 @@ export interface PublicSettlement {
   toName: string | null;
 }
 
+export interface PaymentRuleRow {
+  id: string;
+  group_id: string;
+  user_a: string;
+  user_b: string;
+  created_by: string;
+  created_at: string;
+}
+
+/** Phase 14: these two shouldn't pay each other, in either direction. */
+export interface PublicPaymentRule {
+  id: string;
+  groupId: string;
+  people: [{ userId: string; name: string }, { userId: string; name: string }];
+  createdBy: string;
+  createdAt: string;
+}
+
 /** Attached to req.user by requireAuth. */
 export interface AuthenticatedUser {
   id: string;

@@ -1710,3 +1710,18 @@ a.list-item:hover {
   margin-left: 0.35rem;
   vertical-align: middle;
 }
+
+/* ---------- Payment rules (Phase 14) ---------- */
+.payment-rule-form {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin-top: 0.75rem;
+}
+
+.payment-rule-form select {
+  flex: 1 1 10rem;
+  width: auto;
+  min-width: 0;
+}

@@ -8,7 +8,13 @@ import type { SettlementExplanation } from "../types";
 function PlanReason({ data }: { data: SettlementExplanation }) {
   return (
     <div className="small muted" style={{ margin: "0.25rem 0 0.75rem" }}>
-      {data.method === "exact" ? (
+      {data.changedByRules ? (
+        <p>
+          The group's payment rules changed this plan. Without them it would take{" "}
+          {data.unrestrictedTransactionCount}{" "}
+          {data.unrestrictedTransactionCount === 1 ? "payment" : "payments"}.
+        </p>
+      ) : data.method === "exact" ? (
         <>
           <p>
             The group splits into smaller sets of people whose debts cancel out among themselves.
@@ -30,8 +36,10 @@ function PlanReason({ data }: { data: SettlementExplanation }) {
       {data.steps.length > 0 && (
         <p>
           {data.isMinimal
-            ? "No other plan can settle this group in fewer payments."
-            : "This group is too large to check every combination, so a plan with fewer payments might exist."}
+            ? `No other plan can settle this group in fewer payments${data.changedByRules ? " and follow the rules" : ""}.`
+            : data.steps.some((s) => s.breaksRule)
+              ? "Some payments go against a rule, because the debts can't be settled without them. They're kept as small as possible."
+              : "This group is too large to check every combination, so a plan with fewer payments might exist."}
         </p>
       )}
     </div>
@@ -160,6 +168,7 @@ export function WhySettlement({ groupId, version = 0 }: { groupId: string; versi
                       <li key={step.step}>
                         <strong>{step.fromName}</strong> pays <strong>{step.toName}</strong>{" "}
                         <span className="amount">{formatCurrency(step.amount)}</span>
+                        {step.breaksRule && <span className="badge badge-danger">Against a rule</span>}
                         <div className="step-detail">
                           {step.toName}: owed {formatCurrency(step.creditorRemainingBefore)} →{" "}
                           {formatCurrency(step.creditorRemainingAfter)} · {step.fromName}: owes{" "}

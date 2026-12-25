@@ -62,6 +62,13 @@ export function describeActivity(event: GroupActivityEvent, myId: string | undef
         ? `${r.count ?? "Some"} “${r.description}” expenses fell due in ${where}`
         : `Recurring expenses fell due in ${where}`;
     }
+    case "rule.added":
+    case "rule.removed": {
+      const pair = event.rule?.names.join(" and ") ?? "two people";
+      return event.type === "rule.added"
+        ? `${who} added a rule in ${where}: ${pair} shouldn’t pay each other`
+        : `${who} removed the rule between ${pair} in ${where}`;
+    }
     default:
       return `${where} was updated`;
   }

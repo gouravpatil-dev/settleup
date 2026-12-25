@@ -1,21 +1,28 @@
 import type Database from "better-sqlite3";
 import { BalanceService, type GroupMemberBalance } from "./BalanceService.js";
 import { ExpenseRepository } from "../repositories/ExpenseRepository.js";
+import { PaymentRuleRepository } from "../repositories/PaymentRuleRepository.js";
 import { SettlementRepository } from "../repositories/SettlementRepository.js";
 import { GroupMemberRepository } from "../repositories/GroupMemberRepository.js";
 import { requireGroupMembership } from "../utils/requireMembership.js";
 import { ForbiddenError, NotFoundError, ValidationError } from "../utils/AppError.js";
 import { traceSettlementSteps, type SettlementTransaction } from "../algorithm/settlementOptimizer.js";
-import { solveSettlements, type SettlementSolution } from "../algorithm/exactSettlementSolver.js";
+import { solveWithRules, type ConstrainedSolution } from "../algorithm/constrainedSettlementSolver.js";
 import type { PublicSettlement } from "../types/domain.js";
 
 export interface DisplaySettlementTransaction extends SettlementTransaction {
   fromName: string | null;
   toName: string | null;
+  /** True when these two shouldn't pay each other, but there's no other way to settle. */
+  breaksRule: boolean;
 }
 
-export interface SettlementPlan
-  extends Pick<SettlementSolution, "method" | "isMinimal" | "greedyTransactionCount"> {
+type PlanQuality = Pick<
+  ConstrainedSolution,
+  "method" | "isMinimal" | "greedyTransactionCount" | "changedByRules" | "unrestrictedTransactionCount"
+>;
+
+export interface SettlementPlan extends PlanQuality {
   transactions: DisplaySettlementTransaction[];
 }
 
@@ -31,8 +38,7 @@ export interface SettlementExplanationStep extends DisplaySettlementTransaction 
   debtorRemainingAfter: number;
 }
 
-export interface SettlementExplanation
-  extends Pick<SettlementSolution, "method" | "isMinimal" | "greedyTransactionCount"> {
+export interface SettlementExplanation extends PlanQuality {
   rawObligationCount: number;
   optimizedTransactionCount: number;
   netBalances: GroupMemberBalance[];
@@ -56,23 +62,23 @@ export class SettlementService {
   private readonly expenses: ExpenseRepository;
   private readonly settlements: SettlementRepository;
   private readonly members: GroupMemberRepository;
+  private readonly rules: PaymentRuleRepository;
 
   constructor(db: Database.Database) {
     this.balances = new BalanceService(db);
     this.expenses = new ExpenseRepository(db);
     this.settlements = new SettlementRepository(db);
     this.members = new GroupMemberRepository(db);
+    this.rules = new PaymentRuleRepository(db);
   }
 
   getSettlementPlan(groupId: string, requesterId: string): SettlementPlan {
     // getGroupBalances already enforces membership (404 for non-members).
     const groupBalances = this.balances.getGroupBalances(groupId, requesterId);
-    const { transactions, method, isMinimal, greedyTransactionCount } = solveSettlements(groupBalances);
+    const solution = this.solve(groupId, groupBalances);
     return {
-      transactions: this.buildDisplayTransactions(groupBalances, transactions),
-      method,
-      isMinimal,
-      greedyTransactionCount,
+      transactions: this.toDisplay(groupBalances, solution, solution.transactions),
+      ...planQuality(solution),
     };
   }
 
@@ -102,21 +108,15 @@ export class SettlementService {
       .filter((b) => b.balance < 0)
       .sort((a, b) => a.balance - b.balance);
 
-    const solution = solveSettlements(groupBalances);
+    const solution = this.solve(groupId, groupBalances);
     const rawSteps = traceSettlementSteps(groupBalances, solution.transactions);
     const nameByUserId = new Map(groupBalances.map((b) => [b.userId, b.name]));
-    const steps: SettlementExplanationStep[] = rawSteps.map((s) => ({
-      ...s,
-      fromName: nameByUserId.get(s.from) ?? null,
-      toName: nameByUserId.get(s.to) ?? null,
-    }));
+    const steps = this.toDisplay(groupBalances, solution, rawSteps);
 
     return {
       rawObligationCount,
       optimizedTransactionCount: solution.transactions.length,
-      method: solution.method,
-      isMinimal: solution.isMinimal,
-      greedyTransactionCount: solution.greedyTransactionCount,
+      ...planQuality(solution),
       netBalances: groupBalances,
       creditors,
       debtors,
@@ -127,15 +127,22 @@ export class SettlementService {
     };
   }
 
-  private buildDisplayTransactions(
+  private solve(groupId: string, groupBalances: GroupMemberBalance[]): ConstrainedSolution {
+    const pairs = this.rules.listForGroup(groupId).map((r) => [r.user_a, r.user_b] as const);
+    return solveWithRules(groupBalances, pairs);
+  }
+
+  private toDisplay<T extends SettlementTransaction>(
     groupBalances: GroupMemberBalance[],
-    transactions: SettlementTransaction[]
-  ): DisplaySettlementTransaction[] {
+    solution: ConstrainedSolution,
+    transactions: T[]
+  ): Array<T & DisplaySettlementTransaction> {
     const nameByUserId = new Map(groupBalances.map((b) => [b.userId, b.name]));
     return transactions.map((tx) => ({
       ...tx,
       fromName: nameByUserId.get(tx.from) ?? null,
       toName: nameByUserId.get(tx.to) ?? null,
+      breaksRule: solution.ruleBreaking.some((r) => r.from === tx.from && r.to === tx.to),
     }));
   }
 
@@ -225,4 +232,10 @@ export class SettlementService {
     this.settlements.delete(settlementId);
     return removed;
   }
+}
+
+function planQuality(solution: ConstrainedSolution): PlanQuality {
+  const { method, isMinimal, greedyTransactionCount, changedByRules, unrestrictedTransactionCount } =
+    solution;
+  return { method, isMinimal, greedyTransactionCount, changedByRules, unrestrictedTransactionCount };
 }
