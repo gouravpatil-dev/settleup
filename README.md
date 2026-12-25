@@ -4,11 +4,11 @@ A group expense-sharing and debt-settlement app. The core technical
 piece is the settlement optimizer, which turns a group's raw
 expense obligations into a reduced set of final payments.
 
-**Status: Phase 14 (Payment rules) complete.** A group can now keep two
-people from being asked to pay each other, and the settlement plan works
-around it with as few payments as possible. The plan is to build the
-remaining phases in order (15 through 22), with demo mode (Phase 19) and
-deployment (Phase 21) in their normal place.
+**Status: Phase 15 (Security) complete.** Repeated password guesses and
+request floods are now cut off, and other websites can't make changes
+with a visitor's login. The plan is to build the remaining phases in
+order (16 through 22), with demo mode (Phase 19) and deployment
+(Phase 21) in their normal place.
 
 ## Stack
 
@@ -51,6 +51,57 @@ npm run build       # production build → client/dist
 
 The frontend calls the backend at `http://localhost:4000/api` by
 default; override with `VITE_API_URL` if needed.
+
+## What's built (Phase 15)
+
+The plan names this phase "light security: rate limiting and CSRF". The
+limits and the approach below are design decisions.
+
+**Rate limiting** (`server/src/middleware/rateLimits.ts`, using
+`express-rate-limit`)
+
+| What | Limit | Counted per |
+| --- | --- | --- |
+| Wrong passwords for one account | 10 in 15 minutes | IP address and email |
+| Wrong passwords across all accounts | 50 in 15 minutes | IP address |
+| Sign-up attempts | 20 an hour | IP address |
+| Public algorithm demo | 60 a minute | IP address |
+| Whole API, except the health check | 600 a minute | IP address |
+
+- Only wrong passwords use up login attempts. Successful logins and
+  form mistakes don't.
+- Someone guessing your password from elsewhere can't lock you out,
+  because attempts are counted per address as well as per account.
+- Going over a limit returns 429 with a `Retry-After` header and a
+  message the app shows as is, such as "Too many failed login attempts.
+  Please try again in 15 minutes."
+- `TRUST_PROXY_HOPS` (default 0) says how many reverse proxies sit in
+  front of the server. It has to be set when deploying: too low and all
+  visitors share one limit, too high and a visitor can fake their
+  address.
+
+**CSRF protection** (`server/src/middleware/csrf.ts`)
+
+- Every request that changes something has to come from `CLIENT_ORIGIN`,
+  judged by the `Origin` and `Sec-Fetch-Site` headers, which browsers
+  set and a page can't forge. Anything else gets 403. Login, register
+  and logout are covered too.
+- This adds to the `SameSite=Lax` cookie, which doesn't stop pages on
+  the same site, such as another port or a sibling subdomain.
+- There's no CSRF token to fetch or keep in sync, so the client needed
+  no changes.
+- Requests with neither header (curl, scripts) are let through. They
+  aren't browsers, so there's no visitor's cookie to misuse.
+- **Live updates had the same gap.** CORS doesn't apply to WebSockets,
+  so a page on the same site could have opened a connection with a
+  visitor's cookie and read their group activity. The handshake now
+  checks the origin too.
+
+**Tests:** 272 server tests (23 new) and 111 client tests (1 new).
+Also checked in Chrome against production builds: signing up, the Live
+badge and logging out still work, while a page on another local port was
+refused a forged logout (the browser did attach the cookie) and a
+WebSocket connection.
 
 ## What's built (Phase 14)
 
@@ -676,8 +727,10 @@ written down in that phase's section below.
 ## Known limitations / not yet done
 
 - No expense update/delete, either in the API or the UI
-- No CSRF protection, no rate limiting, no email verification/password
-  reset
+- No email verification or password reset
+- Rate limit counts live in memory, so they reset when the server
+  restarts and aren't shared between instances. Guesses at one account
+  spread over many IP addresses aren't stopped
 - With more than 18 people left after exact pairs are removed, the
   settlement plan is short but not always provably the fewest
 - Payment rules only cover pairs. There's no limit on how many payments

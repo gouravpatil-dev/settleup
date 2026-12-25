@@ -6,6 +6,7 @@ import { getDb } from "../db/connection.js";
 import { SessionRepository } from "../repositories/SessionRepository.js";
 import { GroupMemberRepository } from "../repositories/GroupMemberRepository.js";
 import { AuthService } from "../services/AuthService.js";
+import { isForeignOrigin } from "../security/requestOrigin.js";
 import { realtimeBus, type PublishedGroupEvent } from "./groupEvents.js";
 import type { AuthenticatedUser } from "../types/domain.js";
 
@@ -72,6 +73,10 @@ export function attachRealtime(httpServer: HttpServer): Server {
     httpServer,
     {
       cors: { origin: env.CLIENT_ORIGIN, credentials: true },
+      // CORS doesn't apply to WebSockets, so without this another website
+      // could open a connection with a visitor's cookie and read their
+      // group activity.
+      allowRequest: (req, callback) => callback(null, !isForeignOrigin(req.headers)),
       // Nothing is ever sent from client to server, so keep messages tiny.
       maxHttpBufferSize: 1e4,
     }
