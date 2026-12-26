@@ -4,6 +4,7 @@ import type { AddressInfo } from "node:net";
 import request from "supertest";
 import { io as connectClient, type Socket as ClientSocket } from "socket.io-client";
 import { createApp } from "../app.js";
+import { env } from "../config/env.js";
 import { getDb, closeDb } from "../db/connection.js";
 import { runMigrations } from "../db/migrate.js";
 import { extractSessionCookie } from "../test-utils/cookies.js";
@@ -123,6 +124,25 @@ describe("readCookie", () => {
 });
 
 describe("socket handshake", () => {
+  it("refuses a connection opened by another website, even with a valid session", async () => {
+    const { cookie } = await registerUser("Asha");
+    const open = (origin: string) => {
+      const socket = connectClient(url, {
+        transports: ["websocket"],
+        extraHeaders: { cookie, origin },
+        reconnection: false,
+        forceNew: true,
+      });
+      sockets.push(socket);
+      return new Promise<string>((resolve) => {
+        socket.once("connect", () => resolve("connected"));
+        socket.once("connect_error", () => resolve("refused"));
+      });
+    };
+    expect(await open("https://evil.example")).toBe("refused");
+    expect(await open(env.CLIENT_ORIGIN)).toBe("connected");
+  });
+
   it("rejects a connection with no session cookie", async () => {
     expect(await connectError()).toBe("Not authenticated");
   });

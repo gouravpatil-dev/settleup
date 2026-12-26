@@ -9,6 +9,22 @@ beforeEach(() => {
 
 const members = [member(alice, "owner"), member(bob), member(carol)];
 
+describe("Login", () => {
+  it("shows how long to wait after too many failed attempts", async () => {
+    const message = "Too many failed login attempts. Please try again in 15 minutes.";
+    mockApi({
+      "/auth/me": { status: 401, body: { error: { message: "Not authenticated" } } },
+      "POST /auth/login": { status: 429, body: { error: { message } } },
+    });
+    renderAt("/login");
+    fireEvent.change(await screen.findByLabelText("Email"), { target: { value: "a@example.com" } });
+    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "wrong" } });
+    fireEvent.click(screen.getByRole("button", { name: "Log in" }));
+    expect(await screen.findByText(message)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Log in" })).toBeEnabled();
+  });
+});
+
 describe("AddExpense", () => {
   function setup() {
     return mockApi({

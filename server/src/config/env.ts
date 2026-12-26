@@ -6,6 +6,10 @@ const envSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   DATABASE_PATH: z.string().default("./data/settleup.db"),
   CLIENT_ORIGIN: z.string().default("http://localhost:5173"),
+  // How many reverse proxies sit in front of the server. Rate limits count
+  // per visitor IP: too low and everyone behind the proxy shares one
+  // limit, too high and a visitor can fake their IP to dodge it.
+  TRUST_PROXY_HOPS: z.coerce.number().int().min(0).default(0),
   // Recurring expenses fall due by calendar date, so the server needs to
   // know whose calendar. The app only handles rupees, so India by default.
   APP_TIMEZONE: z
