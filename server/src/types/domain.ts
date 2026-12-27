@@ -73,6 +73,10 @@ export interface ExpenseRow {
   category: string | null;
   notes: string | null;
   recurring_id: string | null;
+  /** NULL for ordinary expenses added before Phase 16. */
+  created_by: string | null;
+  /** The scheduled day this was created for; stays put when the date is edited. */
+  occurrence_date: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -101,6 +105,8 @@ export interface PublicExpense {
   recurringId: string | null;
   /** Metadata only; the file itself is fetched from the receipt endpoint. */
   receipt: PublicReceiptInfo | null;
+  /** Who added it; null for expenses from before this was recorded. */
+  createdBy: string | null;
   createdAt: string;
   updatedAt: string;
   participants: Array<{

@@ -49,6 +49,8 @@ export interface Expense {
   recurringId: string | null;
   /** Receipt metadata; the file itself comes from the receipt endpoint. */
   receipt: ReceiptInfo | null;
+  /** Who added it; null for expenses from before this was recorded. */
+  createdBy: string | null;
   createdAt: string;
   updatedAt: string;
   participants: ExpenseParticipant[];
@@ -255,7 +257,9 @@ export type GroupActivityType =
   | "recurring.deleted"
   | "recurring.generated"
   | "rule.added"
-  | "rule.removed";
+  | "rule.removed"
+  | "expense.updated"
+  | "expense.deleted";
 
 export interface GroupActivityEvent {
   id: string;

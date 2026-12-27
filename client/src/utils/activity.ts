@@ -18,6 +18,14 @@ export function describeActivity(event: GroupActivityEvent, myId: string | undef
         ? `${who} added “${e.description}” (${formatCurrency(e.amount)}) in ${where}`
         : `${who} added an expense in ${where}`;
     }
+    case "expense.updated":
+      return `${who} edited “${event.expense?.description ?? "an expense"}” in ${where}`;
+    case "expense.deleted": {
+      const e = event.expense;
+      return e
+        ? `${who} deleted “${e.description}” (${formatCurrency(e.amount)}) in ${where}`
+        : `${who} deleted an expense in ${where}`;
+    }
     case "settlement.recorded": {
       const s = event.settlement;
       return s

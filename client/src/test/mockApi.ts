@@ -86,6 +86,7 @@ export function expenseFixture(overrides: Record<string, unknown> = {}) {
     notes: null,
     recurringId: null,
     receipt: null,
+    createdBy: "u-alice",
     createdAt: "2026-03-01",
     updatedAt: "2026-03-01",
     participants: [

@@ -78,8 +78,8 @@ describe("runMigrations", () => {
        VALUES ('r1', 'g1', 'Rent', 100, 'u1', 'equal', '[]', 'monthly', '2026-01-01', 'u1')`
     ).run();
     const insertExpense = db.prepare(
-      `INSERT INTO expenses (id, group_id, description, amount, paid_by, split_type, expense_date, recurring_id)
-       VALUES (?, 'g1', 'Rent', 100, 'u1', 'equal', '2026-01-01', ?)`
+      `INSERT INTO expenses (id, group_id, description, amount, paid_by, split_type, expense_date, occurrence_date, recurring_id)
+       VALUES (?, 'g1', 'Rent', 100, 'u1', 'equal', '2026-01-01', '2026-01-01', ?)`
     );
     insertExpense.run("e1", "r1");
     expect(() => insertExpense.run("e2", "r1")).toThrow(/UNIQUE/);
@@ -95,5 +95,32 @@ describe("runMigrations", () => {
     expect(e1.recurring_id).toBeNull();
     db.prepare("DELETE FROM expenses WHERE id = 'e1'").run();
     expect((db.prepare("SELECT COUNT(*) AS c FROM expense_receipts").get() as { c: number }).c).toBe(0);
+  });
+
+  it("Phase 16: existing recurring expenses keep their occurrence day and get their creator", () => {
+    const db = freshDb();
+    runMigrations(db);
+    // Rewind to just before the Phase 16 migration.
+    db.exec(`
+      DROP INDEX idx_expenses_recurring_occurrence;
+      ALTER TABLE expenses DROP COLUMN occurrence_date;
+      ALTER TABLE expenses DROP COLUMN created_by;
+      CREATE UNIQUE INDEX idx_expenses_recurring_occurrence
+        ON expenses(recurring_id, expense_date) WHERE recurring_id IS NOT NULL;
+      DELETE FROM migrations WHERE id = '0007_expense_editing';
+      INSERT INTO users (id, email, name, password_hash) VALUES ('u1', 'a@x.com', 'A', 'h');
+      INSERT INTO groups (id, name, created_by) VALUES ('g1', 'Flat', 'u1');
+      INSERT INTO recurring_expenses (id, group_id, description, amount, paid_by, split_type,
+         participants_json, frequency, start_date, created_by)
+       VALUES ('r1', 'g1', 'Rent', 100, 'u1', 'equal', '[]', 'monthly', '2026-01-01', 'u1');
+      INSERT INTO expenses (id, group_id, description, amount, paid_by, split_type, expense_date, recurring_id)
+       VALUES ('e1', 'g1', 'Rent', 100, 'u1', 'equal', '2026-01-01', 'r1'),
+              ('e2', 'g1', 'Tea', 100, 'u1', 'equal', '2026-01-01', NULL);
+    `);
+    runMigrations(db);
+    expect(db.prepare("SELECT id, created_by, occurrence_date FROM expenses ORDER BY id").all()).toEqual([
+      { id: "e1", created_by: "u1", occurrence_date: "2026-01-01" },
+      { id: "e2", created_by: null, occurrence_date: null },
+    ]);
   });
 });

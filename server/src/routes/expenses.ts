@@ -3,7 +3,11 @@ import { ExpenseService } from "../services/ExpenseService.js";
 import { getDb } from "../db/connection.js";
 import { validate } from "../middleware/validate.js";
 import { asyncHandler } from "../middleware/errorHandler.js";
-import { createExpenseSchema, expenseIdParamsSchema } from "../schemas/expenseSchemas.js";
+import {
+  createExpenseSchema,
+  expenseIdParamsSchema,
+  updateExpenseSchema,
+} from "../schemas/expenseSchemas.js";
 import { publishActivity } from "../realtime/publishActivity.js";
 import { groupIdParamsSchema } from "../schemas/groupSchemas.js";
 import { ReceiptService } from "../services/ReceiptService.js";
@@ -75,6 +79,47 @@ expensesRouter.get(
       req.user!.id
     );
     res.status(200).json({ expense });
+  })
+);
+
+// ---------- Phase 16: editing and deleting ----------
+
+expensesRouter.put(
+  "/:expenseId",
+  validate(expenseIdParamsSchema, "params"),
+  validate(updateExpenseSchema),
+  asyncHandler(async (req, res) => {
+    const expenseService = new ExpenseService(getDb());
+    const { splitType, participants, ...rest } = req.body;
+    const expense = expenseService.updateExpense(
+      req.params.groupId,
+      req.params.expenseId,
+      req.user!.id,
+      { ...rest, split: { splitType, participants } }
+    );
+    res.status(200).json({ expense });
+    publishActivity(req, req.params.groupId, {
+      type: "expense.updated",
+      expense: expenseSummary(expense),
+    });
+  })
+);
+
+expensesRouter.delete(
+  "/:expenseId",
+  validate(expenseIdParamsSchema, "params"),
+  asyncHandler(async (req, res) => {
+    const expenseService = new ExpenseService(getDb());
+    const expense = expenseService.deleteExpense(
+      req.params.groupId,
+      req.params.expenseId,
+      req.user!.id
+    );
+    res.status(204).send();
+    publishActivity(req, req.params.groupId, {
+      type: "expense.deleted",
+      expense: expenseSummary(expense),
+    });
   })
 );
 

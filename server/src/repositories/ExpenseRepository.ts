@@ -50,6 +50,7 @@ function toPublicExpense(
           uploadedAt: row.receipt_uploaded_at!,
         }
       : null,
+    createdBy: row.created_by,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     participants: participants.map((p) => ({
@@ -75,6 +76,7 @@ export class ExpenseRepository {
     category?: string;
     notes?: string;
     splits: SplitResult[];
+    createdBy: string;
     recurringId?: string;
   }): PublicExpense {
     const expenseId = randomUUID();
@@ -83,8 +85,9 @@ export class ExpenseRepository {
       this.db
         .prepare(
           `INSERT INTO expenses
-             (id, group_id, description, amount, currency, paid_by, split_type, expense_date, category, notes, recurring_id)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+             (id, group_id, description, amount, currency, paid_by, split_type, expense_date, category, notes,
+              created_by, recurring_id, occurrence_date)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
         )
         .run(
           expenseId,
@@ -97,27 +100,80 @@ export class ExpenseRepository {
           params.date,
           params.category ?? null,
           params.notes ?? null,
-          params.recurringId ?? null
+          params.createdBy,
+          params.recurringId ?? null,
+          params.recurringId ? params.date : null
         );
 
-      const insertParticipant = this.db.prepare(
-        `INSERT INTO expense_participants (id, expense_id, user_id, share_amount, percentage, shares)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      );
-      for (const split of params.splits) {
-        insertParticipant.run(
-          randomUUID(),
-          expenseId,
-          split.userId,
-          split.amount,
-          split.percentage,
-          split.shares
-        );
-      }
+      this.insertParticipants(expenseId, params.splits);
     });
 
     run();
     return this.findById(expenseId)!;
+  }
+
+  /** Replaces everything a person can edit. The receipt and schedule link stay. */
+  updateWithParticipants(
+    id: string,
+    params: {
+      description: string;
+      amount: number;
+      currency: string;
+      paidBy: string;
+      splitType: SplitType;
+      date: string;
+      category?: string;
+      notes?: string;
+      splits: SplitResult[];
+    }
+  ): PublicExpense {
+    const run = this.db.transaction(() => {
+      this.db
+        .prepare(
+          `UPDATE expenses
+           SET description = ?, amount = ?, currency = ?, paid_by = ?, split_type = ?,
+               expense_date = ?, category = ?, notes = ?, updated_at = datetime('now')
+           WHERE id = ?`
+        )
+        .run(
+          params.description,
+          params.amount,
+          params.currency,
+          params.paidBy,
+          params.splitType,
+          params.date,
+          params.category ?? null,
+          params.notes ?? null,
+          id
+        );
+      this.db.prepare("DELETE FROM expense_participants WHERE expense_id = ?").run(id);
+      this.insertParticipants(id, params.splits);
+    });
+
+    run();
+    return this.findById(id)!;
+  }
+
+  /** Its shares and receipt go with it (ON DELETE CASCADE). */
+  delete(id: string): void {
+    this.db.prepare("DELETE FROM expenses WHERE id = ?").run(id);
+  }
+
+  private insertParticipants(expenseId: string, splits: SplitResult[]): void {
+    const insertParticipant = this.db.prepare(
+      `INSERT INTO expense_participants (id, expense_id, user_id, share_amount, percentage, shares)
+       VALUES (?, ?, ?, ?, ?, ?)`
+    );
+    for (const split of splits) {
+      insertParticipant.run(
+        randomUUID(),
+        expenseId,
+        split.userId,
+        split.amount,
+        split.percentage,
+        split.shares
+      );
+    }
   }
 
   findById(id: string): PublicExpense | undefined {
@@ -127,7 +183,7 @@ export class ExpenseRepository {
     if (!row) return undefined;
 
     const participants = this.db
-      .prepare("SELECT * FROM expense_participants WHERE expense_id = ?")
+      .prepare("SELECT * FROM expense_participants WHERE expense_id = ? ORDER BY rowid")
       .all(id) as ExpenseParticipantRow[];
 
     return toPublicExpense(row, participants);
@@ -141,7 +197,7 @@ export class ExpenseRepository {
       .all(groupId) as ExpenseRowWithReceipt[];
 
     const participantStmt = this.db.prepare(
-      "SELECT * FROM expense_participants WHERE expense_id = ?"
+      "SELECT * FROM expense_participants WHERE expense_id = ? ORDER BY rowid"
     );
 
     return rows.map((row) =>

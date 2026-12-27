@@ -33,7 +33,10 @@ export type GroupActivityType =
   | "recurring.generated"
   // Phase 14
   | "rule.added"
-  | "rule.removed";
+  | "rule.removed"
+  // Phase 16
+  | "expense.updated"
+  | "expense.deleted";
 
 export interface GroupActivityEvent {
   /** Unique per event, so clients can ignore a duplicate delivery. */

@@ -109,7 +109,7 @@ export class RecurringExpenseRepository {
   occurrenceExists(id: string, date: string): boolean {
     return (
       this.db
-        .prepare("SELECT 1 FROM expenses WHERE recurring_id = ? AND expense_date = ?")
+        .prepare("SELECT 1 FROM expenses WHERE recurring_id = ? AND occurrence_date = ?")
         .get(id, date) !== undefined
     );
   }

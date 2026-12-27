@@ -1,15 +1,20 @@
-import { Link, useParams } from "react-router-dom";
+import { useState } from "react";
+import { Link, useNavigate, useParams } from "react-router-dom";
 import { useAsync } from "../hooks/useAsync";
 import { useAuth } from "../hooks/useAuth";
 import { ReceiptPanel } from "../components/ReceiptPanel";
 import { useLiveRefresh } from "../hooks/useLiveRefresh";
-import { getExpense } from "../services/expenses";
+import { useConfirm } from "../hooks/useConfirm";
+import { useToast } from "../hooks/useToast";
+import { deleteExpense, getExpense } from "../services/expenses";
+import { errorMessage } from "../services/api";
 import { listMembers } from "../services/groups";
 import { LoadingState } from "../components/LoadingState";
-import { ErrorState } from "../components/ErrorState";
+import { ErrorState, InlineError } from "../components/ErrorState";
 import { Avatar } from "../components/Avatar";
 import { formatCurrency } from "../utils/currency";
 import { formatDate } from "../utils/date";
+import { canChangeExpense } from "../utils/permissions";
 
 async function fetchExpenseDetails(groupId: string, expenseId: string) {
   const [expenseRes, membersRes] = await Promise.all([
@@ -34,9 +39,24 @@ export function ExpenseDetails() {
   );
   useLiveRefresh(refetch, groupId);
   const { user } = useAuth();
+  const navigate = useNavigate();
+  const confirm = useConfirm();
+  const toast = useToast();
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
 
   if (loading) return <LoadingState label="Loading expense…" />;
-  if (error) return <ErrorState message={error} onRetry={refetch} />;
+  if (error) {
+    // Also where you land if someone deletes the expense while you're looking at it.
+    return (
+      <div className="page" style={{ maxWidth: 720 }}>
+        <Link to={`/groups/${groupId}`} className="back-link">
+          ← Back to group
+        </Link>
+        <ErrorState message={error} onRetry={refetch} />
+      </div>
+    );
+  }
   if (!data) return null;
 
   const { expense, members } = data;
@@ -45,6 +65,29 @@ export function ExpenseDetails() {
   const isOwner = members.some((m) => m.userId === user?.id && m.role === "owner");
   const canManageReceipt =
     !expense.receipt || expense.receipt.uploadedBy === user?.id || isOwner;
+
+  async function handleDelete() {
+    const ok = await confirm({
+      title: `Delete "${expense.description}"?`,
+      message:
+        `This removes the ${formatCurrency(expense.amount)} expense` +
+        `${expense.receipt ? " and its receipt" : ""} for everyone and updates balances. ` +
+        "Payments already recorded stay. This can't be undone.",
+      confirmLabel: "Delete expense",
+      danger: true,
+    });
+    if (!ok) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await deleteExpense(groupId!, expense.id);
+      toast.success(`Deleted "${expense.description}"`);
+      navigate(`/groups/${groupId}`, { replace: true });
+    } catch (err) {
+      setDeleteError(errorMessage(err, "Could not delete the expense"));
+      setDeleting(false);
+    }
+  }
 
   return (
     <div className="page" style={{ maxWidth: 720 }}>
@@ -73,7 +116,24 @@ export function ExpenseDetails() {
             )}
           </p>
         </div>
+        {canChangeExpense(expense, members, user?.id) && (
+          <div className="page-actions">
+            <Link to={`/groups/${groupId}/expenses/${expense.id}/edit`} className="btn btn-sm">
+              Edit
+            </Link>
+            <button
+              type="button"
+              className="btn-danger btn-sm"
+              onClick={handleDelete}
+              disabled={deleting}
+            >
+              {deleting ? "Deleting…" : "Delete"}
+            </button>
+          </div>
+        )}
       </div>
+
+      {deleteError && <InlineError message={deleteError} onDismiss={() => setDeleteError(null)} />}
 
       <section className="stat-row">
         <div className="stat-card">
