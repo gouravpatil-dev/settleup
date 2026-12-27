@@ -290,6 +290,7 @@ export class RecurringExpenseService {
             category: current.category ?? undefined,
             notes: current.notes ?? undefined,
             splits: calculateSplit(current.amount, split),
+            createdBy: current.created_by,
             recurringId: current.id,
           });
         }

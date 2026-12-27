@@ -56,6 +56,12 @@ function withSplit<T extends z.ZodRawShape>(fields: T) {
 
 export const createExpenseSchema = withSplit({ ...baseExpenseFields, date: dateField });
 
+/** Editing replaces the whole expense. Leaving the currency out keeps the current one. */
+export const updateExpenseSchema = withSplit({
+  ...baseExpenseFields,
+  currency: z.string().trim().length(3).optional(),
+});
+
 const { date: _date, ...recurringBaseFields } = baseExpenseFields;
 
 export const createRecurringExpenseSchema = withSplit({

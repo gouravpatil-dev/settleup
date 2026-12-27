@@ -37,6 +37,22 @@ export function createExpense(
   });
 }
 
+/** Replaces the whole expense, so send every field, not just the changed ones. */
+export function updateExpense(
+  groupId: string,
+  expenseId: string,
+  input: CreateExpenseInput
+): Promise<{ expense: Expense }> {
+  return apiFetch(`/groups/${groupId}/expenses/${expenseId}`, {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
+
+export function deleteExpense(groupId: string, expenseId: string): Promise<void> {
+  return apiFetch(`/groups/${groupId}/expenses/${expenseId}`, { method: "DELETE" });
+}
+
 // ---------- Phase 12: receipts ----------
 
 /** Receipts are capped at 2 MB on the server; checked here too so the user hears it before uploading. */

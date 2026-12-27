@@ -201,6 +201,29 @@ const migrations: Migration[] = [
       `);
     },
   },
+  {
+    // Phase 16: editing and deleting expenses.
+    id: "0007_expense_editing",
+    up: (db) => {
+      db.exec(`
+        -- Who added the expense, so they can change it later. Unknown
+        -- (NULL) for ordinary expenses added before this migration.
+        ALTER TABLE expenses ADD COLUMN created_by TEXT REFERENCES users(id);
+        UPDATE expenses SET created_by =
+          (SELECT r.created_by FROM recurring_expenses r WHERE r.id = expenses.recurring_id)
+          WHERE recurring_id IS NOT NULL;
+
+        -- The scheduled day an expense was created for. expense_date can
+        -- now be edited, so it no longer says which occurrence this is.
+        ALTER TABLE expenses ADD COLUMN occurrence_date TEXT;
+        UPDATE expenses SET occurrence_date = expense_date WHERE recurring_id IS NOT NULL;
+
+        DROP INDEX idx_expenses_recurring_occurrence;
+        CREATE UNIQUE INDEX idx_expenses_recurring_occurrence
+          ON expenses(recurring_id, occurrence_date) WHERE recurring_id IS NOT NULL;
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

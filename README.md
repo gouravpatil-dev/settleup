@@ -4,10 +4,10 @@ A group expense-sharing and debt-settlement app. The core technical
 piece is the settlement optimizer, which turns a group's raw
 expense obligations into a reduced set of final payments.
 
-**Status: Phase 15 (Security) complete.** Repeated password guesses and
-request floods are now cut off, and other websites can't make changes
-with a visitor's login. The plan is to build the remaining phases in
-order (16 through 22), with demo mode (Phase 19) and deployment
+**Status: Phase 16 (Editing and deleting expenses) complete.** A typo,
+a wrong amount or a wrong split can now be fixed, and an expense added
+by mistake can be deleted. The plan is to build the remaining phases in
+order (17 through 22), with demo mode (Phase 19) and deployment
 (Phase 21) in their normal place.
 
 ## Stack
@@ -51,6 +51,42 @@ npm run build       # production build → client/dist
 
 The frontend calls the backend at `http://localhost:4000/api` by
 default; override with `VITE_API_URL` if needed.
+
+## What's built (Phase 16)
+
+The scope below is a design decision.
+
+- **API:** `PUT /api/groups/:groupId/expenses/:expenseId` replaces the
+  whole expense (same body as creating one, so a left-out category or
+  note is cleared; a left-out currency is kept). `DELETE` removes it
+  with its shares and receipt. Balances and settle-up follow, because
+  they're always worked out from the expenses. Recorded payments stay.
+- **Who can:** whoever added the expense, whoever paid for it, or the
+  group owner. Expenses now store who added them (`createdBy`). It's
+  unknown for ones added before this phase, so those can be changed by
+  the payer or the owner.
+- **People who have left the group:** they can stay on an expense, so
+  its typo can still be fixed. A change that would move their settled
+  balance is refused with 409, because nobody could record a payment
+  with them afterwards. Adding them back to the group allows it.
+- **Uneven splits stay put:** the odd paisa of a split goes to whoever
+  is listed first, so edits keep the saved order. Fixing a description
+  never shifts a paisa between people.
+- **Recurring expenses:** editing changes that one expense, not the
+  schedule. Each now remembers the day it was scheduled for
+  (`occurrence_date`) apart from its own date. Otherwise, moving one to
+  the next due day would have made the schedule skip that day. A deleted
+  one doesn't come back.
+- **UI:** Edit and Delete on the expense page, shown only to people who
+  can use them. The edit page is the Add expense form filled in
+  (`client/src/components/ExpenseForm.tsx`), without repeat and receipt.
+- **Live updates:** `expense.updated` and `expense.deleted`. If the
+  expense changes while you're editing it, you're told and can load the
+  latest version; what you've typed is never overwritten. A failed
+  background refresh no longer replaces the add or edit form either.
+- **Tests:** 284 server tests (12 new) and 125 client tests (14 new).
+  Also checked in Chrome against production builds with two people
+  logged in: an edit and a delete by one showed up live for the other.
 
 ## What's built (Phase 15)
 
@@ -726,7 +762,9 @@ written down in that phase's section below.
 
 ## Known limitations / not yet done
 
-- No expense update/delete, either in the API or the UI
+- Deleting an expense can't be undone, and there's no history of what an
+  edit changed. If two people save the same expense, the last save wins
+- An expense's notes can't be changed in the UI (editing keeps them)
 - No email verification or password reset
 - Rate limit counts live in memory, so they reset when the server
   restarts and aren't shared between instances. Guesses at one account
@@ -740,7 +778,7 @@ written down in that phase's section below.
 - Receipts live in the database, which is fine at 2 MB each for a
   small app but would move to object storage (e.g. S3) at scale
 - A recurring schedule can't be edited; stop it and set up a new one.
-  Its expenses can't be edited either (there's no expense editing yet)
+  The expenses it already added can be edited one at a time
 - Analytics covers the whole group history; there's no date-range
   filter or per-person "my spending across all groups" view yet
 - Amounts are summed without currency conversion. The UI only creates
