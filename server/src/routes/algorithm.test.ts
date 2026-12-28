@@ -104,3 +104,28 @@ describe("POST /api/algorithm/optimize", () => {
     expect(res.body.error.message).toBe("Balances must be whole numbers");
   });
 });
+
+describe("GET /api/algorithm/benchmark", () => {
+  it("times each solver on growing groups, with no authentication required", async () => {
+    const res = await request(app).get("/api/algorithm/benchmark");
+    expect(res.status).toBe(200);
+    expect(res.body.rows.map((r: { people: number }) => r.people)).toEqual([6, 8, 10, 12, 14, 16, 18]);
+    for (const row of res.body.rows) {
+      expect(row.greedyMicros).toBeGreaterThan(0);
+      expect(row.exactMicros).toBeGreaterThan(0);
+      expect(row.exactPayments).toBeLessThanOrEqual(row.greedyPayments);
+      // The search with payment rules stops at 14 people.
+      if (row.people <= 14) expect(row.rulesMicros).toBeGreaterThan(0);
+      else expect(row.rulesMicros).toBeNull();
+    }
+  });
+
+  it("measures only once, however often it's asked", async () => {
+    const [first, second] = await Promise.all([
+      request(app).get("/api/algorithm/benchmark"),
+      request(app).get("/api/algorithm/benchmark"),
+    ]);
+    // Two separate measurements would never agree to the last digit.
+    expect(second.body).toEqual(first.body);
+  });
+});

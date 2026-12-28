@@ -3,6 +3,7 @@ import { optimizeSampleBalances } from "../services/algorithm";
 import { errorMessage } from "../services/api";
 import { InlineError } from "../components/ErrorState";
 import { Avatar } from "../components/Avatar";
+import { SpeedComparison } from "../components/SpeedComparison";
 import { SubmitButton } from "../components/SubmitButton";
 import type { AlgorithmDemoResult } from "../types";
 
@@ -407,6 +408,8 @@ export function AlgorithmVisualizer() {
           {result.transactions.length > 0 && <BestPlan best={result.best} />}
         </>
       )}
+
+      <SpeedComparison />
     </div>
   );
 }

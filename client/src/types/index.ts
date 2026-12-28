@@ -209,6 +209,23 @@ export interface AlgorithmDemoResult {
   };
 }
 
+// ---------- Phase 18: speed comparison ----------
+
+export interface BenchmarkRow {
+  people: number;
+  greedyMicros: number;
+  exactMicros: number;
+  /** null for groups too big for the search that follows payment rules. */
+  rulesMicros: number | null;
+  greedyPayments: number;
+  exactPayments: number;
+}
+
+export interface AlgorithmBenchmark {
+  groupsPerSize: number;
+  rows: BenchmarkRow[];
+}
+
 // ---------- Phase 10: analytics ----------
 
 export interface AnalyticsTotals {

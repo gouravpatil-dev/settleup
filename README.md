@@ -4,10 +4,10 @@ A group expense-sharing and debt-settlement app. The core technical
 piece is the settlement optimizer, which turns a group's raw
 expense obligations into a reduced set of final payments.
 
-**Status: Phase 17 (Invite links and password reset) complete.** A
-group owner can send one link that anyone can join with, and a forgotten
-password can be reset by email. The plan is to build the remaining
-phases in order (18 through 22), with demo mode (Phase 19) and
+**Status: Phase 18 (Speed comparison chart) complete.** The public
+algorithm page can now time the settlement solvers against each other
+and chart how they slow down as groups grow. The plan is to build the
+remaining phases in order (19 through 22), with demo mode (Phase 19) and
 deployment (Phase 21) in their normal place.
 
 ## Stack
@@ -51,6 +51,36 @@ npm run build       # production build → client/dist
 
 The frontend calls the backend at `http://localhost:4000/api` by
 default; override with `VITE_API_URL` if needed.
+
+## What's built (Phase 18)
+
+The scope below is a design decision.
+
+- **UI:** a "How fast is each method?" section on `/algorithm`, no login
+  needed. "Run speed test" draws solving time against group size (6 to
+  18 people) for greedy, the exact solver, and the exact solver with
+  payment rules. Hover, tap or use the arrow keys to read values, or
+  switch to a table, which also has the average number of payments.
+- **The time axis is logarithmic,** because at 18 people the exact
+  solver takes thousands of times longer than greedy. On an ordinary
+  axis greedy would lie flat on zero.
+- **API:** `GET /api/algorithm/benchmark`, public like the rest of the
+  demo. It measures once and remembers the answer until the server
+  restarts, so reloading the page can't keep the server busy. The
+  measuring takes under a second and lets other requests in between
+  solves.
+- **How it measures** (`server/src/algorithm/benchmark.ts`): the median
+  of 5 made-up groups per size, the same groups every time. They're hard
+  on purpose: no two people cancel out, and the rules are ones that cost
+  an extra payment where possible. Otherwise the solvers' shortcuts
+  would hide the search. A first pass is thrown away, because Node runs
+  code slowly until it has warmed up.
+- **What it showed** on a development machine with 18 people: greedy
+  about 1 µs for 16.6 payments on average, the exact solver about 5 ms
+  for 13.
+- **Tests:** 310 server tests (7 new) and 150 client tests (14 new).
+  Also checked in Chrome against production builds, at desktop and phone
+  sizes.
 
 ## What's built (Phase 17)
 
@@ -831,6 +861,8 @@ written down in that phase's section below.
 - Payment rules only cover pairs. There's no limit on how many payments
   one person makes or how large a payment can be, and the public
   visualizer doesn't have rules
+- Speed test times come from whatever machine the server runs on, and
+  can be off if it was busy at that moment. Only a restart measures again
 - No PDF export (CSV only), and one receipt per expense
 - Receipts live in the database, which is fine at 2 MB each for a
   small app but would move to object storage (e.g. S3) at scale
