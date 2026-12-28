@@ -4,11 +4,11 @@ A group expense-sharing and debt-settlement app. The core technical
 piece is the settlement optimizer, which turns a group's raw
 expense obligations into a reduced set of final payments.
 
-**Status: Phase 16 (Editing and deleting expenses) complete.** A typo,
-a wrong amount or a wrong split can now be fixed, and an expense added
-by mistake can be deleted. The plan is to build the remaining phases in
-order (17 through 22), with demo mode (Phase 19) and deployment
-(Phase 21) in their normal place.
+**Status: Phase 17 (Invite links and password reset) complete.** A
+group owner can send one link that anyone can join with, and a forgotten
+password can be reset by email. The plan is to build the remaining
+phases in order (18 through 22), with demo mode (Phase 19) and
+deployment (Phase 21) in their normal place.
 
 ## Stack
 
@@ -51,6 +51,59 @@ npm run build       # production build → client/dist
 
 The frontend calls the backend at `http://localhost:4000/api` by
 default; override with `VITE_API_URL` if needed.
+
+## What's built (Phase 17)
+
+The scope below is a design decision.
+
+**Invite links**
+- **API:** `GET/POST/DELETE /api/groups/:groupId/invite` shows, creates
+  and turns off a group's link (owner only, like adding members).
+  `GET /api/invites/:token` shows what the link is for without logging
+  in: group name, who invited you, member count and expiry.
+  `POST /api/invites/:token/accept` joins. Using it twice does no harm.
+- **One link per group, for 7 days,** for any number of people. Making a
+  new one stops the old one.
+- **Removing a member turns the link off,** because they may still have
+  it and could otherwise walk straight back in.
+- **UI:** an Invite link section under Members, and a `/join/:token`
+  page. Someone without an account signs up from there and comes back to
+  the invite. Nobody joins without pressing "Join group".
+- **Live updates:** `member.joined`, "Bob joined Goa trip with the invite
+  link".
+
+**Password reset**
+- **API:** `POST /api/auth/forgot-password` emails a link.
+  `POST /api/auth/reset-password` takes its token and a new password.
+- **The link** works once, for an hour. Only a hash of its token is
+  stored. The token sits after the `#` in the address, which browsers
+  don't send to servers.
+- **After a reset** every session of the account ends, including open
+  live connections, its other reset links stop working, and this browser
+  is logged in. Logging in directly matters, because someone who just
+  used up their login attempts would otherwise still be locked out.
+- **It never says whether an email has an account.** The answer is the
+  same either way and doesn't wait for the email to be sent.
+- **Limits:** 5 requests an hour per IP address and email, 20 an hour
+  per IP address, and at most 5 unused links per account, so many
+  addresses together can't flood an inbox either.
+
+**Setting up email** (`server/src/email/mailer.ts`)
+- Emails go through [Brevo](https://www.brevo.com)'s HTTPS API, because
+  Render's free plan blocks the ports normal email sending (SMTP) uses.
+  No new dependency.
+- Set `BREVO_API_KEY` and `MAIL_FROM` (a sender address verified in
+  Brevo) in `server/.env`.
+- With both blank, development prints the email in the server's terminal
+  and the page says so. In production, password reset is switched off
+  with a clear message instead, since a link in the logs would be a way
+  into the account.
+
+**Tests:** 303 server tests (19 new) and 136 client tests (11 new). Also
+checked in Chrome against the built app: signing up from an invite on a
+phone-sized screen, the owner seeing it live, a removed member's link
+failing, and a reset logging out the other browser. Sending through the
+real Brevo service hasn't been tried, only against a stand-in.
 
 ## What's built (Phase 16)
 
@@ -765,7 +818,11 @@ written down in that phase's section below.
 - Deleting an expense can't be undone, and there's no history of what an
   edit changed. If two people save the same expense, the last save wins
 - An expense's notes can't be changed in the UI (editing keeps them)
-- No email verification or password reset
+- No email verification: sign-up doesn't check that the address is yours
+- Password reset needs a Brevo account to send real emails. If sending
+  fails, the reason is only in the server's log
+- Only the group owner can create an invite link, and there's one per
+  group at a time
 - Rate limit counts live in memory, so they reset when the server
   restarts and aren't shared between instances. Guesses at one account
   spread over many IP addresses aren't stopped

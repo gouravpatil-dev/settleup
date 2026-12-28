@@ -7,6 +7,9 @@ import { AppLayout } from "./components/AppLayout";
 import { RequireAuth } from "./components/RequireAuth";
 import { Login } from "./pages/Login";
 import { Register } from "./pages/Register";
+import { ForgotPassword } from "./pages/ForgotPassword";
+import { ResetPassword } from "./pages/ResetPassword";
+import { JoinGroup } from "./pages/JoinGroup";
 import { Dashboard } from "./pages/Dashboard";
 import { Groups } from "./pages/Groups";
 import { GroupDetails } from "./pages/GroupDetails";
@@ -29,6 +32,10 @@ export function App() {
               <Routes>
                 <Route path="/login" element={<Login />} />
                 <Route path="/register" element={<Register />} />
+                <Route path="/forgot-password" element={<ForgotPassword />} />
+                <Route path="/reset-password" element={<ResetPassword />} />
+                {/* Public: shows what the group is before asking for an account. */}
+                <Route path="/join/:token" element={<JoinGroup />} />
 
                 <Route element={<AppLayout />}>
                   {/* Public: a shareable demo of the algorithm, no account needed. */}

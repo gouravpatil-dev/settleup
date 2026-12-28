@@ -31,7 +31,11 @@ export class SessionRepository {
     this.db.prepare("DELETE FROM sessions WHERE id = ?").run(id);
   }
 
-  deleteAllForUser(userId: string): void {
-    this.db.prepare("DELETE FROM sessions WHERE user_id = ?").run(userId);
+  /** Returns the ids it deleted, so their live connections can be closed too. */
+  deleteAllForUser(userId: string): string[] {
+    const rows = this.db
+      .prepare("DELETE FROM sessions WHERE user_id = ? RETURNING id")
+      .all(userId) as Array<{ id: string }>;
+    return rows.map((r) => r.id);
   }
 }

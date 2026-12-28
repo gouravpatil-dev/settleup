@@ -36,7 +36,9 @@ export type GroupActivityType =
   | "rule.removed"
   // Phase 16
   | "expense.updated"
-  | "expense.deleted";
+  | "expense.deleted"
+  // Phase 17: someone used an invite link (the actor is the new member).
+  | "member.joined";
 
 export interface GroupActivityEvent {
   /** Unique per event, so clients can ignore a duplicate delivery. */

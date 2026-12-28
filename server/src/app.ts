@@ -5,6 +5,7 @@ import { env } from "./config/env.js";
 import { healthRouter } from "./routes/health.js";
 import { authRouter } from "./routes/auth.js";
 import { groupsRouter } from "./routes/groups.js";
+import { invitesRouter } from "./routes/invites.js";
 import { algorithmRouter } from "./routes/algorithm.js";
 import { csrfProtection } from "./middleware/csrf.js";
 import { createRateLimiters } from "./middleware/rateLimits.js";
@@ -49,11 +50,13 @@ export function createApp({ rateLimiting = env.NODE_ENV !== "test" } = {}) {
   if (limits) {
     app.post("/api/auth/login", limits.login);
     app.post("/api/auth/register", limits.register);
+    app.post("/api/auth/forgot-password", limits.forgotPassword);
     app.use("/api/algorithm", limits.algorithm);
   }
 
   app.use("/api/auth", authRouter);
   app.use("/api/groups", groupsRouter);
+  app.use("/api/invites", invitesRouter);
   app.use("/api/algorithm", algorithmRouter);
 
   app.use(notFoundHandler);

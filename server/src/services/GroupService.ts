@@ -1,22 +1,38 @@
 import type Database from "better-sqlite3";
 import { GroupRepository } from "../repositories/GroupRepository.js";
 import { GroupMemberRepository } from "../repositories/GroupMemberRepository.js";
+import { GroupInviteRepository } from "../repositories/GroupInviteRepository.js";
 import { UserRepository } from "../repositories/UserRepository.js";
-import { ForbiddenError, NotFoundError, ConflictError } from "../utils/AppError.js";
+import { AppError, ForbiddenError, NotFoundError, ConflictError } from "../utils/AppError.js";
 import { requireGroupMembership } from "../utils/requireMembership.js";
 import { BalanceService } from "./BalanceService.js";
-import type { GroupMemberWithUser, PublicGroup } from "../types/domain.js";
+import type {
+  GroupInviteRow,
+  GroupMemberWithUser,
+  InvitePreview,
+  PublicGroup,
+  PublicInvite,
+} from "../types/domain.js";
+
+export const INVITE_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+
+const toPublicInvite = (row: GroupInviteRow): PublicInvite => ({
+  token: row.token,
+  expiresAt: row.expires_at,
+});
 
 export class GroupService {
   private readonly groups: GroupRepository;
   private readonly members: GroupMemberRepository;
+  private readonly invites: GroupInviteRepository;
   private readonly users: UserRepository;
   private readonly balances: BalanceService;
 
-  constructor(db: Database.Database) {
+  constructor(private readonly db: Database.Database) {
     this.balances = new BalanceService(db);
     this.groups = new GroupRepository(db);
     this.members = new GroupMemberRepository(db);
+    this.invites = new GroupInviteRepository(db);
     this.users = new UserRepository(db);
   }
 
@@ -100,7 +116,58 @@ export class GroupService {
       );
     }
 
-    this.members.remove(groupId, targetUserId);
+    // They may still have the invite link, which would let them straight
+    // back in, so it stops working too.
+    this.db.transaction(() => {
+      this.members.remove(groupId, targetUserId);
+      this.invites.delete(groupId);
+    })();
+  }
+
+  /** The group's live invite link, if it has one. Owner only, like adding members. */
+  getInvite(groupId: string, requesterId: string): PublicInvite | null {
+    this.requireOwner(groupId, requesterId);
+    const invite = this.invites.findValidForGroup(groupId);
+    return invite ? toPublicInvite(invite) : null;
+  }
+
+  /** Makes a new link. Any earlier one stops working. */
+  createInvite(groupId: string, requesterId: string): PublicInvite {
+    this.requireOwner(groupId, requesterId);
+    return toPublicInvite(
+      this.invites.replace({ groupId, createdBy: requesterId, ttlMs: INVITE_TTL_MS })
+    );
+  }
+
+  deleteInvite(groupId: string, requesterId: string): void {
+    this.requireOwner(groupId, requesterId);
+    this.invites.delete(groupId);
+  }
+
+  previewInvite(token: string): InvitePreview {
+    const invite = this.requireInvite(token);
+    return {
+      groupName: this.groups.findById(invite.group_id)!.name,
+      invitedBy: this.users.findById(invite.created_by)!.name,
+      memberCount: this.members.listForGroup(invite.group_id).length,
+      expiresAt: invite.expires_at,
+    };
+  }
+
+  /** Using a link twice is fine: joined is false if they were already in. */
+  acceptInvite(token: string, userId: string): { group: PublicGroup; joined: boolean } {
+    const { group_id: groupId } = this.requireInvite(token);
+    const joined = !this.members.findMembership(groupId, userId);
+    if (joined) this.members.add({ groupId, userId, role: "member" });
+    return { group: this.groups.findById(groupId)!, joined };
+  }
+
+  private requireInvite(token: string): GroupInviteRow {
+    const invite = this.invites.findValidByToken(token);
+    if (!invite) {
+      throw new AppError("This invite link has expired or been turned off. Ask for a new one.", 404);
+    }
+    return invite;
   }
 
   private requireOwner(groupId: string, userId: string): void {

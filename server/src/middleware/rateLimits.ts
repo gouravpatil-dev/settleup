@@ -13,6 +13,10 @@ export const RATE_LIMITS = {
   loginPerIp: { windowMs: 15 * MINUTE, limit: 50 },
   /** Sign-up attempts from one IP address. */
   register: { windowMs: 60 * MINUTE, limit: 20 },
+  /** Reset emails for one account from one IP address. */
+  forgotPerAccount: { windowMs: 60 * MINUTE, limit: 5 },
+  /** Reset emails from one IP address, across all accounts. */
+  forgotPerIp: { windowMs: 60 * MINUTE, limit: 20 },
   /** The public algorithm demo: no login, and the solver costs CPU. */
   algorithm: { windowMs: MINUTE, limit: 60 },
 };
@@ -53,11 +57,17 @@ const countOnlyWrongPasswords: Partial<Options> = {
   requestWasSuccessful: (_req: Request, res: Response) => res.statusCode !== 401,
 };
 
+const ignoreFormMistakes: Partial<Options> = {
+  skipFailedRequests: true,
+  requestWasSuccessful: (_req: Request, res: Response) => res.statusCode !== 400,
+};
+
 /**
  * Counts live in memory, which is right for a single process. Built per
  * app rather than at module level, so each app starts from zero.
  */
 export function createRateLimiters() {
+  const tooManyResets = "Too many password reset requests";
   const tooManyLogins = "Too many failed login attempts";
   return {
     api: limiter("Too many requests", RATE_LIMITS.api),
@@ -69,12 +79,19 @@ export function createRateLimiters() {
         keyGenerator: accountKey,
       }),
     ],
+    forgotPassword: [
+      limiter(tooManyResets, { ...RATE_LIMITS.forgotPerIp, ...ignoreFormMistakes }),
+      limiter(tooManyResets, {
+        ...RATE_LIMITS.forgotPerAccount,
+        ...ignoreFormMistakes,
+        keyGenerator: accountKey,
+      }),
+    ],
     // A form mistake (400) doesn't count. "Email already registered"
     // does, since that answer reveals who has an account.
     register: limiter("Too many sign-up attempts", {
       ...RATE_LIMITS.register,
-      skipFailedRequests: true,
-      requestWasSuccessful: (_req: Request, res: Response) => res.statusCode !== 400,
+      ...ignoreFormMistakes,
     }),
     algorithm: limiter("Too many requests", RATE_LIMITS.algorithm),
   };

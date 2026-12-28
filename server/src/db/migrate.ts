@@ -224,6 +224,34 @@ const migrations: Migration[] = [
       `);
     },
   },
+  {
+    // Phase 17: invite links and password reset.
+    id: "0008_invites_password_reset",
+    up: (db) => {
+      db.exec(`
+        -- At most one live link per group. The token is kept readable so
+        -- the owner can come back and copy the same link again.
+        CREATE TABLE group_invites (
+          group_id TEXT PRIMARY KEY REFERENCES groups(id) ON DELETE CASCADE,
+          token TEXT NOT NULL UNIQUE,
+          created_by TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires_at TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        -- Only a hash: a reset link is as good as a password, so reading
+        -- the database must not be enough to use one.
+        CREATE TABLE password_reset_tokens (
+          token_hash TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          expires_at TEXT NOT NULL,
+          created_at TEXT NOT NULL DEFAULT (datetime('now'))
+        );
+
+        CREATE INDEX idx_password_reset_tokens_user_id ON password_reset_tokens(user_id);
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {

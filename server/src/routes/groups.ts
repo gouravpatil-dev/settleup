@@ -126,6 +126,33 @@ groupsRouter.post(
   })
 );
 
+groupsRouter.get(
+  "/:groupId/invite",
+  validate(groupIdParamsSchema, "params"),
+  asyncHandler(async (req, res) => {
+    const invite = new GroupService(getDb()).getInvite(req.params.groupId, req.user!.id);
+    res.status(200).json({ invite });
+  })
+);
+
+groupsRouter.post(
+  "/:groupId/invite",
+  validate(groupIdParamsSchema, "params"),
+  asyncHandler(async (req, res) => {
+    const invite = new GroupService(getDb()).createInvite(req.params.groupId, req.user!.id);
+    res.status(201).json({ invite });
+  })
+);
+
+groupsRouter.delete(
+  "/:groupId/invite",
+  validate(groupIdParamsSchema, "params"),
+  asyncHandler(async (req, res) => {
+    new GroupService(getDb()).deleteInvite(req.params.groupId, req.user!.id);
+    res.status(204).send();
+  })
+);
+
 groupsRouter.delete(
   "/:groupId/members/:userId",
   validate(groupMemberParamsSchema, "params"),

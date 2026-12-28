@@ -23,6 +23,13 @@ const envSchema = z.object({
         return false;
       }
     }, "APP_TIMEZONE must be a valid IANA time zone, e.g. Asia/Kolkata"),
+  // Password reset emails go through Brevo's HTTPS API. Leave both blank
+  // to run without email (see src/email/mailer.ts).
+  BREVO_API_KEY: z.string().trim().default(""),
+  MAIL_FROM: z.union([z.literal(""), z.string().trim().email()]).default(""),
+}).refine((e) => (e.BREVO_API_KEY === "") === (e.MAIL_FROM === ""), {
+  message: "Set both BREVO_API_KEY and MAIL_FROM, or neither",
+  path: ["MAIL_FROM"],
 });
 
 const parsed = envSchema.safeParse(process.env);

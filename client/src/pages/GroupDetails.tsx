@@ -13,6 +13,7 @@ import { errorMessage } from "../services/api";
 import { LoadingState } from "../components/LoadingState";
 import { ErrorState, InlineError } from "../components/ErrorState";
 import { EmptyState } from "../components/EmptyState";
+import { InviteLink } from "../components/InviteLink";
 import { Avatar } from "../components/Avatar";
 import { SubmitButton } from "../components/SubmitButton";
 import { formatCurrency } from "../utils/currency";
@@ -48,6 +49,7 @@ export function GroupDetails() {
   const [addingMember, setAddingMember] = useState(false);
   const [memberError, setMemberError] = useState<string | null>(null);
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
+  const [inviteVersion, setInviteVersion] = useState(0);
   const [exporting, setExporting] = useState<ExportKind | null>(null);
 
   if (loading) return <LoadingState label="Loading group…" />;
@@ -85,7 +87,7 @@ export function GroupDetails() {
     if (!groupId) return;
     const ok = await confirm({
       title: `Remove ${name}?`,
-      message: "They'll lose access to this group. Members with an unsettled balance can't be removed until they settle up.",
+      message: "They'll lose access to this group. Members with an unsettled balance can't be removed until they settle up. The group's invite link will stop working, so they can't use it to come back.",
       confirmLabel: "Remove",
       danger: true,
     });
@@ -95,6 +97,7 @@ export function GroupDetails() {
     try {
       await removeMember(groupId, userId);
       toast.success(`${name} removed`);
+      setInviteVersion((v) => v + 1); // the server turned the link off
       await refetch();
     } catch (err) {
       setMemberError(errorMessage(err, "Could not remove member"));
@@ -292,7 +295,7 @@ export function GroupDetails() {
             <form className="form" onSubmit={handleAddMember} style={{ marginTop: "1rem" }}>
               <label className="field" htmlFor="member-email">
                 Add someone by email
-                <span className="field-hint">They need a SettleUp account first.</span>
+                <span className="field-hint">They need a SettleUp account first. If they don't have one, send the invite link.</span>
               </label>
               <div className="inline-form">
                 <input
@@ -308,6 +311,7 @@ export function GroupDetails() {
               </div>
             </form>
           )}
+          {isOwner && <InviteLink key={inviteVersion} groupId={group.id} />}
           {memberError && (
             <div style={{ marginTop: "0.75rem" }}>
               <InlineError message={memberError} onDismiss={() => setMemberError(null)} />

@@ -13,6 +13,20 @@ export interface Group {
   updatedAt: string;
 }
 
+/** A group's invite link, as its owner sees it. */
+export interface Invite {
+  token: string;
+  expiresAt: string;
+}
+
+/** What someone who opens an invite link sees. */
+export interface InvitePreview {
+  groupName: string;
+  invitedBy: string;
+  memberCount: number;
+  expiresAt: string;
+}
+
 export type GroupRole = "owner" | "member";
 
 export interface GroupMember {
@@ -248,6 +262,7 @@ export type GroupActivityType =
   | "settlement.deleted"
   | "member.added"
   | "member.removed"
+  | "member.joined"
   | "group.renamed"
   | "group.deleted"
   | "receipt.added"
