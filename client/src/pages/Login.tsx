@@ -66,13 +66,18 @@ export function Login() {
               autoComplete="current-password"
             />
           </label>
+          <p className="small">
+            <Link to="/forgot-password" state={{ email: email.trim() }}>
+              Forgot your password?
+            </Link>
+          </p>
           {error && <InlineError message={error} />}
           <SubmitButton busy={submitting} busyLabel="Logging in…" className="btn-primary btn-block">
             Log in
           </SubmitButton>
         </form>
         <p className="auth-switch">
-          Don't have an account? <Link to="/register">Sign up</Link>
+          Don't have an account? <Link to="/register" state={location.state}>Sign up</Link>
         </p>
         <p className="auth-footer">
           <Link to="/algorithm">Try the settlement algorithm demo, no account needed →</Link>

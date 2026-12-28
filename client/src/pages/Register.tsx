@@ -1,29 +1,30 @@
 import { useState, type FormEvent } from "react";
-import { Link, Navigate, useNavigate } from "react-router-dom";
+import { Link, Navigate, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "../hooks/useAuth";
 import { useToast } from "../hooks/useToast";
 import { errorMessage } from "../services/api";
 import { InlineError } from "../components/ErrorState";
 import { LoadingState } from "../components/LoadingState";
+import { NewPasswordField } from "../components/NewPasswordField";
 import { SubmitButton } from "../components/SubmitButton";
 import { BrandMark } from "../components/BrandMark";
-
-const MIN_PASSWORD = 8;
 
 export function Register() {
   const { user, loading, register } = useAuth();
   const toast = useToast();
   const navigate = useNavigate();
+  const location = useLocation();
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
-  if (loading) return <LoadingState label="Checking your session…" />;
-  if (user && !submitting) return <Navigate to="/" replace />;
+  // Set when an invite link sent them here, so they end up back at it.
+  const from = (location.state as { from?: { pathname?: string } } | null)?.from?.pathname ?? "/";
 
-  const passwordTooShort = password.length > 0 && password.length < MIN_PASSWORD;
+  if (loading) return <LoadingState label="Checking your session…" />;
+  if (user && !submitting) return <Navigate to={from} replace />;
 
   async function handleSubmit(e: FormEvent) {
     e.preventDefault();
@@ -32,7 +33,7 @@ export function Register() {
     try {
       await register(email.trim(), name.trim(), password);
       toast.success(`Welcome to SettleUp, ${name.trim().split(" ")[0]}!`);
-      navigate("/", { replace: true });
+      navigate(from, { replace: true });
     } catch (err) {
       setError(errorMessage(err, "Something went wrong. Please try again."));
       setSubmitting(false);
@@ -71,23 +72,7 @@ export function Register() {
               placeholder="you@example.com"
             />
           </label>
-          <label className="field">
-            Password
-            <input
-              type="password"
-              value={password}
-              onChange={(e) => setPassword(e.target.value)}
-              required
-              minLength={MIN_PASSWORD}
-              autoComplete="new-password"
-              aria-invalid={passwordTooShort}
-            />
-            <span className={passwordTooShort ? "field-hint validation-error" : "field-hint"}>
-              {passwordTooShort
-                ? `${MIN_PASSWORD - password.length} more character${MIN_PASSWORD - password.length === 1 ? "" : "s"} needed`
-                : `At least ${MIN_PASSWORD} characters`}
-            </span>
-          </label>
+          <NewPasswordField label="Password" value={password} onChange={setPassword} />
           {error && <InlineError message={error} />}
           <SubmitButton
             busy={submitting}
@@ -98,7 +83,7 @@ export function Register() {
           </SubmitButton>
         </form>
         <p className="auth-switch">
-          Already have an account? <Link to="/login">Log in</Link>
+          Already have an account? <Link to="/login" state={location.state}>Log in</Link>
         </p>
       </div>
     </div>

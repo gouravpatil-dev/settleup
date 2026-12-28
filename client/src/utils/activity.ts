@@ -46,6 +46,8 @@ export function describeActivity(event: GroupActivityEvent, myId: string | undef
       return isMe(event.member?.userId)
         ? `${who} removed you from ${where}`
         : `${who} removed ${event.member?.name ?? "someone"} from ${where}`;
+    case "member.joined":
+      return `${who} joined ${where} with the invite link`;
     case "group.renamed":
       return `${who} renamed a group to ${where}`;
     case "group.deleted":

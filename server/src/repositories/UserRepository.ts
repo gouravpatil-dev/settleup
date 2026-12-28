@@ -31,4 +31,10 @@ export class UserRepository {
       .run(id, params.email.toLowerCase(), params.name, params.passwordHash);
     return this.findById(id)!;
   }
+
+  updatePassword(id: string, passwordHash: string): void {
+    this.db
+      .prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now') WHERE id = ?")
+      .run(passwordHash, id);
+  }
 }

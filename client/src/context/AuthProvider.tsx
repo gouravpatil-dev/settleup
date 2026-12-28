@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState, type ReactNode } from "react";
-import { getCurrentUser, loginUser, logoutUser, registerUser } from "../services/auth";
+import { getCurrentUser, loginUser, logoutUser, registerUser, resetPassword as sendNewPassword } from "../services/auth";
 import { ApiError } from "../services/api";
 import { AuthContext } from "./authContext";
 import type { User } from "../types";
@@ -7,6 +7,12 @@ import type { User } from "../types";
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
+  const [loginCount, setLoginCount] = useState(0);
+
+  const startSession = useCallback((next: User) => {
+    setUser(next);
+    setLoginCount((n) => n + 1);
+  }, []);
 
   useEffect(() => {
     getCurrentUser()
@@ -22,13 +28,18 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const login = useCallback(async (email: string, password: string) => {
     const res = await loginUser({ email, password });
-    setUser(res.user);
-  }, []);
+    startSession(res.user);
+  }, [startSession]);
 
   const register = useCallback(async (email: string, name: string, password: string) => {
     const res = await registerUser({ email, name, password });
-    setUser(res.user);
-  }, []);
+    startSession(res.user);
+  }, [startSession]);
+
+  const resetPassword = useCallback(async (token: string, password: string) => {
+    const res = await sendNewPassword({ token, password });
+    startSession(res.user);
+  }, [startSession]);
 
   const logout = useCallback(async () => {
     try {
@@ -41,8 +52,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo(
-    () => ({ user, loading, login, register, logout }),
-    [user, loading, login, register, logout]
+    () => ({ user, loading, loginCount, login, register, resetPassword, logout }),
+    [user, loading, loginCount, login, register, resetPassword, logout]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

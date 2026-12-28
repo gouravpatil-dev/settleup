@@ -23,7 +23,7 @@ const SEEN_LIMIT = 200;
  * because the page you made them on already confirmed them.
  */
 export function RealtimeProvider({ children }: { children: ReactNode }) {
-  const { user } = useAuth();
+  const { user, loginCount } = useAuth();
   const toast = useToast();
   const userId = user?.id;
   // Status is remembered per user, so logging in as someone else starts
@@ -95,7 +95,9 @@ export function RealtimeProvider({ children }: { children: ReactNode }) {
       socket.removeAllListeners();
       socket.disconnect();
     };
-  }, [userId]);
+    // loginCount: resetting your password while logged in ends the old
+    // session and its connection, but userId stays the same.
+  }, [userId, loginCount]);
 
   const value = useMemo(() => ({ status, subscribe }), [status, subscribe]);
 

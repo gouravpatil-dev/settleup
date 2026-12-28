@@ -1725,3 +1725,13 @@ a.list-item:hover {
   width: auto;
   min-width: 0;
 }
+
+/* ---------- Invite link (Phase 17) ---------- */
+.invite-link {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+  margin-top: 1.25rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--color-border);
+}

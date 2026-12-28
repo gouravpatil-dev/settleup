@@ -1,19 +1,29 @@
 import type Database from "better-sqlite3";
 import { UserRepository, toPublicUser } from "../repositories/UserRepository.js";
 import { SessionRepository } from "../repositories/SessionRepository.js";
+import { PasswordResetRepository } from "../repositories/PasswordResetRepository.js";
 import { hashPassword, comparePassword } from "../utils/password.js";
-import { ConflictError, UnauthorizedError } from "../utils/AppError.js";
+import { AppError, ConflictError, UnauthorizedError } from "../utils/AppError.js";
 import type { AuthenticatedUser, PublicUser } from "../types/domain.js";
 
 export const SESSION_TTL_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
+export const RESET_TTL_MS = 1000 * 60 * 60; // 1 hour
+/**
+ * Unused links one account can have at a time. The rate limits count per
+ * IP address; this stops many addresses from flooding someone's inbox.
+ */
+export const MAX_LIVE_RESETS = 5;
 
 export class AuthService {
   private readonly users: UserRepository;
   private readonly sessions: SessionRepository;
 
-  constructor(db: Database.Database) {
+  private readonly resets: PasswordResetRepository;
+
+  constructor(private readonly db: Database.Database) {
     this.users = new UserRepository(db);
     this.sessions = new SessionRepository(db);
+    this.resets = new PasswordResetRepository(db);
   }
 
   async register(params: {
@@ -59,6 +69,48 @@ export class AuthService {
 
   logout(sessionId: string): void {
     this.sessions.delete(sessionId);
+  }
+
+  /** Returns null when no email should be sent; callers mustn't tell the visitor which. */
+  requestPasswordReset(email: string): { token: string; email: string; name: string } | null {
+    const user = this.users.findByEmail(email);
+    if (!user || this.resets.countValid(user.id) >= MAX_LIVE_RESETS) return null;
+    return { token: this.resets.create(user.id, RESET_TTL_MS), email: user.email, name: user.name };
+  }
+
+  /**
+   * Sets the new password, ends every session the account had (whoever
+   * was logged in may be why it's being reset) and logs this visitor in.
+   * Logging in straight away matters: someone who just used up their
+   * login attempts would otherwise still be locked out.
+   */
+  async resetPassword(params: { token: string; password: string }): Promise<{
+    user: PublicUser;
+    sessionId: string;
+    expiresAt: string;
+    endedSessionIds: string[];
+  }> {
+    const expired = () =>
+      new AppError("This reset link has expired or was already used. Request a new one.", 410);
+    // Checked before the slow hash, and again after it in case the same
+    // link was used in the meantime.
+    if (!this.resets.findValidUserId(params.token)) throw expired();
+    const passwordHash = await hashPassword(params.password);
+
+    return this.db.transaction(() => {
+      const userId = this.resets.findValidUserId(params.token);
+      if (!userId) throw expired();
+      this.users.updatePassword(userId, passwordHash);
+      this.resets.deleteAllForUser(userId);
+      const endedSessionIds = this.sessions.deleteAllForUser(userId);
+      const session = this.sessions.create(userId, SESSION_TTL_MS);
+      return {
+        user: toPublicUser(this.users.findById(userId)!),
+        sessionId: session.id,
+        expiresAt: session.expires_at,
+        endedSessionIds,
+      };
+    })();
   }
 
   /** Resolves a session cookie value to the authenticated user, or undefined. */

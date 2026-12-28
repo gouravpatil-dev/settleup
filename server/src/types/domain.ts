@@ -22,6 +22,28 @@ export interface SessionRow {
   created_at: string;
 }
 
+export interface GroupInviteRow {
+  group_id: string;
+  token: string;
+  created_by: string;
+  expires_at: string;
+  created_at: string;
+}
+
+/** What the group owner sees. */
+export interface PublicInvite {
+  token: string;
+  expiresAt: string;
+}
+
+/** What anyone holding the link sees, logged in or not. */
+export interface InvitePreview {
+  groupName: string;
+  invitedBy: string;
+  memberCount: number;
+  expiresAt: string;
+}
+
 export type GroupRole = "owner" | "member";
 
 export interface GroupRow {

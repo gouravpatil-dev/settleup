@@ -52,7 +52,8 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     } catch {
       // response had no JSON body; keep the generic message
     }
-    if (res.status >= 500) {
+    // 503 is the server saying a feature is switched off, in its own words.
+    if (res.status >= 500 && res.status !== 503) {
       message = "Something went wrong on our side. Please try again in a moment.";
     }
     throw new ApiError(message, res.status, details);
