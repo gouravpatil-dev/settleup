@@ -1,5 +1,5 @@
 import { apiFetch } from "./api";
-import type { AlgorithmDemoResult } from "../types";
+import type { AlgorithmBenchmark, AlgorithmDemoResult } from "../types";
 
 export function optimizeSampleBalances(
   balances: Array<{ id: string; balance: number }>
@@ -8,4 +8,8 @@ export function optimizeSampleBalances(
     method: "POST",
     body: JSON.stringify({ balances }),
   });
+}
+
+export function getAlgorithmBenchmark(): Promise<AlgorithmBenchmark> {
+  return apiFetch("/algorithm/benchmark");
 }

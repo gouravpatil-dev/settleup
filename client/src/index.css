@@ -1735,3 +1735,87 @@ a.list-item:hover {
   padding-top: 1.25rem;
   border-top: 1px solid var(--color-border);
 }
+
+/* ---------- Speed comparison (Phase 18) ---------- */
+.series-greedy {
+  --series: #0d9488;
+}
+
+.series-exact {
+  --series: #4f46e5;
+}
+
+.series-rules {
+  --series: #eb6834;
+}
+
+.speed-legend {
+  flex-wrap: wrap;
+  gap: 0.4rem 1.25rem;
+}
+
+.line-key {
+  display: inline-block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--series);
+}
+
+.speed-chart {
+  position: relative;
+}
+
+.speed-chart svg {
+  display: block;
+  touch-action: pan-y;
+}
+
+.speed-series polyline {
+  fill: none;
+  stroke: var(--series);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.speed-series circle {
+  fill: var(--series);
+  stroke: var(--color-surface);
+  stroke-width: 2;
+}
+
+.chart-grid {
+  stroke: var(--color-border);
+}
+
+.chart-crosshair {
+  stroke: var(--color-border-strong);
+}
+
+.chart-tick {
+  fill: var(--color-text-muted);
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart-tooltip {
+  position: absolute;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 0.5rem 0.7rem;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  box-shadow: var(--shadow);
+  font-size: 0.82rem;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.chart-tooltip .line-key {
+  vertical-align: middle;
+  margin-right: 0.35rem;
+}

@@ -4,6 +4,7 @@ import { asyncHandler } from "../middleware/errorHandler.js";
 import { optimizeBalancesSchema } from "../schemas/algorithmSchemas.js";
 import { optimizeSettlementsWithSteps } from "../algorithm/settlementOptimizer.js";
 import { solveSettlements } from "../algorithm/exactSettlementSolver.js";
+import { runBenchmark, type BenchmarkResult } from "../algorithm/benchmark.js";
 import type { MemberBalance } from "../algorithm/balanceCalculator.js";
 
 // Deliberately NOT mounted under groupsRouter: this is a public,
@@ -36,5 +37,20 @@ algorithmRouter.post(
       // The top-level plan is always greedy's; this is the best one.
       best: solveSettlements(balances),
     });
+  })
+);
+
+// Measured once and then remembered until the server restarts, so that
+// anyone reloading this public page can't keep the server busy.
+let benchmark: Promise<BenchmarkResult> | null = null;
+
+algorithmRouter.get(
+  "/benchmark",
+  asyncHandler(async (_req, res) => {
+    benchmark ??= runBenchmark().catch((err) => {
+      benchmark = null; // let the next visitor try again
+      throw err;
+    });
+    res.status(200).json(await benchmark);
   })
 );
