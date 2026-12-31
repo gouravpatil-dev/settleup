@@ -82,6 +82,7 @@ export function ExpenseForm({ groupId, members, expense }: Props) {
   const [paidByChoice, setPaidBy] = useState(expense?.paidBy ?? "");
   const [date, setDate] = useState(() => expense?.date ?? todayLocalIso());
   const [category, setCategory] = useState(expense?.category ?? "");
+  const [notes, setNotes] = useState(expense?.notes ?? "");
   const [splitType, setSplitType] = useState<SplitType>(expense?.splitType ?? "equal");
   // null = "not touched yet", which means everyone is included.
   const [participantChoice, setParticipantIds] = useState<Set<string> | null>(() =>
@@ -228,6 +229,7 @@ export function ExpenseForm({ groupId, members, expense }: Props) {
       amount: amountMinor,
       paidBy,
       category: category.trim() || undefined,
+      notes: notes.trim() || undefined,
       splitType,
       participants,
     };
@@ -237,8 +239,6 @@ export function ExpenseForm({ groupId, members, expense }: Props) {
           ...common,
           date,
           currency: expense.currency,
-          // Not on the form, and saving replaces the whole expense.
-          notes: expense.notes ?? undefined,
         });
         toast.success(`Saved "${res.expense.description}" (${formatCurrency(res.expense.amount)})`);
         navigate(backTo);
@@ -345,6 +345,17 @@ export function ExpenseForm({ groupId, members, expense }: Props) {
             />
           </label>
         </div>
+
+        <label className="field">
+          Notes (optional)
+          <textarea
+            value={notes}
+            onChange={(e) => setNotes(e.target.value)}
+            maxLength={1000}
+            rows={2}
+            placeholder="Anything the group should know"
+          />
+        </label>
 
         {!expense && (
           <div className="field-row">

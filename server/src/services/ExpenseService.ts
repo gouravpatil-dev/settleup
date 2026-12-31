@@ -5,6 +5,7 @@ import { UserRepository } from "../repositories/UserRepository.js";
 import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../utils/AppError.js";
 import { requireGroupMembership } from "../utils/requireMembership.js";
 import { calculateSplit, type SplitParticipantsInput } from "./splitCalculator.js";
+import { CURRENCY } from "../schemas/expenseSchemas.js";
 import type { PublicExpense } from "../types/domain.js";
 
 export interface CreateExpenseInput {
@@ -110,6 +111,11 @@ export class ExpenseService {
     const expense = this.getExpense(groupId, expenseId, requesterId);
     this.assertCanChange(expense, requesterId);
 
+    const currency = input.currency ?? expense.currency;
+    if (currency !== CURRENCY && currency !== expense.currency) {
+      throw new ValidationError("Only rupees (INR) are supported");
+    }
+
     // Former members may stay on an expense they're already part of, but not join one.
     const position = new Map(expense.participants.map((p, i) => [p.userId, i]));
     const newcomers = [input.paidBy, ...input.split.participants.map((p) => p.userId)].filter(
@@ -135,7 +141,7 @@ export class ExpenseService {
     return this.expenses.updateWithParticipants(expenseId, {
       description: input.description,
       amount: input.amount,
-      currency: input.currency ?? expense.currency,
+      currency,
       paidBy: input.paidBy,
       splitType: split.splitType,
       date: input.date,

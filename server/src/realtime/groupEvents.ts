@@ -38,7 +38,9 @@ export type GroupActivityType =
   | "expense.updated"
   | "expense.deleted"
   // Phase 17: someone used an invite link (the actor is the new member).
-  | "member.joined";
+  | "member.joined"
+  // Someone left by themselves (the actor is the person who left).
+  | "member.left";
 
 export interface GroupActivityEvent {
   /** Unique per event, so clients can ignore a duplicate delivery. */
@@ -49,11 +51,15 @@ export interface GroupActivityEvent {
   actor: { id: string; name: string };
   at: string;
   expense?: { id: string; description: string; amount: number; currency: string };
+  /** expense.updated: the old values of whichever of these the edit changed. */
+  before?: { description?: string; amount?: number };
   settlement?: { id: string; fromName: string; toName: string; amount: number };
   member?: { userId: string; name: string };
   /** recurring.*: the schedule. For recurring.generated, how many expenses it just added. */
   recurring?: { id: string; description: string; amount: number; count?: number };
   rule?: { id: string; names: [string, string] };
+  /** group.renamed: what the group was called before. */
+  previousName?: string;
 }
 
 export interface PublishedGroupEvent {

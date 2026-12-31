@@ -5,7 +5,8 @@ import { PaymentRuleRepository } from "../repositories/PaymentRuleRepository.js"
 import { SettlementRepository } from "../repositories/SettlementRepository.js";
 import { GroupMemberRepository } from "../repositories/GroupMemberRepository.js";
 import { requireGroupMembership } from "../utils/requireMembership.js";
-import { ForbiddenError, NotFoundError, ValidationError } from "../utils/AppError.js";
+import { UserRepository } from "../repositories/UserRepository.js";
+import { ConflictError, ForbiddenError, NotFoundError, ValidationError } from "../utils/AppError.js";
 import { traceSettlementSteps, type SettlementTransaction } from "../algorithm/settlementOptimizer.js";
 import { solveWithRules, type ConstrainedSolution } from "../algorithm/constrainedSettlementSolver.js";
 import type { PublicSettlement } from "../types/domain.js";
@@ -63,6 +64,7 @@ export class SettlementService {
   private readonly settlements: SettlementRepository;
   private readonly members: GroupMemberRepository;
   private readonly rules: PaymentRuleRepository;
+  private readonly users: UserRepository;
 
   constructor(db: Database.Database) {
     this.balances = new BalanceService(db);
@@ -70,6 +72,7 @@ export class SettlementService {
     this.settlements = new SettlementRepository(db);
     this.members = new GroupMemberRepository(db);
     this.rules = new PaymentRuleRepository(db);
+    this.users = new UserRepository(db);
   }
 
   getSettlementPlan(groupId: string, requesterId: string): SettlementPlan {
@@ -225,6 +228,16 @@ export class SettlementService {
       settlement.recorded_by === requesterId || requesterMembership?.role === "owner";
     if (!canDelete) {
       throw new ForbiddenError("Only the person who recorded this settlement or the group owner can undo it");
+    }
+
+    // People leave only once they're settled up, and nobody can record a
+    // payment with them afterwards, so undoing one would leave a debt stuck.
+    for (const userId of [settlement.from_user_id, settlement.to_user_id]) {
+      if (this.members.findMembership(groupId, userId)) continue;
+      const name = this.users.findById(userId)?.name ?? "Someone in this payment";
+      throw new ConflictError(
+        `${name} has left the group, and this would change their settled balance. Add them back to the group first.`
+      );
     }
 
     // Built before deleting so the caller can say what was undone.

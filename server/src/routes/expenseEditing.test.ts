@@ -126,8 +126,11 @@ describe("PUT /api/groups/:groupId/expenses/:expenseId", () => {
     const created = await request(app)
       .post(`/api/groups/${groupId}/expenses`)
       .set("Cookie", users[0].cookie)
-      .send(body(users[0], users, { currency: "USD" }));
-    const url = `/api/groups/${groupId}/expenses/${created.body.expense.id}`;
+      .send(body(users[0], users));
+    const { id } = created.body.expense;
+    // Only rupees can be added now, but older expenses may have another currency.
+    getDb().prepare("UPDATE expenses SET currency = 'USD' WHERE id = ?").run(id);
+    const url = `/api/groups/${groupId}/expenses/${id}`;
     const res = await put(url, users[0], body(users[0], users));
     expect(res.body.expense.currency).toBe("USD");
   });

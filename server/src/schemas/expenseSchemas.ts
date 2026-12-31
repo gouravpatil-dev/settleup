@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** The only currency the app adds up. Balances never convert, so any other would be counted as rupees. */
+export const CURRENCY = "INR";
+
 /** True for a real calendar day: rejects 2026-02-30, 2026-13-01 and the like. */
 function isCalendarDate(value: string): boolean {
   const [y, m, d] = value.split("-").map(Number);
@@ -7,7 +10,7 @@ function isCalendarDate(value: string): boolean {
   return t.getUTCFullYear() === y && t.getUTCMonth() === m - 1 && t.getUTCDate() === d;
 }
 
-const dateField = z
+export const dateField = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, "date must be in YYYY-MM-DD format")
   .refine(isCalendarDate, "That date doesn't exist");
@@ -15,7 +18,13 @@ const dateField = z
 const baseExpenseFields = {
   description: z.string().trim().min(1, "Description is required").max(200),
   amount: z.number().int().positive("Amount must be a positive integer (minor currency units)"),
-  currency: z.string().trim().length(3).optional().default("INR"),
+  currency: z
+    .string()
+    .trim()
+    .toUpperCase()
+    .refine((c) => c === CURRENCY, "Only rupees (INR) are supported")
+    .optional()
+    .default(CURRENCY),
   paidBy: z.string().uuid("paidBy must be a valid user id"),
   date: dateField,
   category: z.string().trim().max(50).optional(),
@@ -59,7 +68,8 @@ export const createExpenseSchema = withSplit({ ...baseExpenseFields, date: dateF
 /** Editing replaces the whole expense. Leaving the currency out keeps the current one. */
 export const updateExpenseSchema = withSplit({
   ...baseExpenseFields,
-  currency: z.string().trim().length(3).optional(),
+  // The service checks it: an old expense may keep a currency new ones can't have.
+  currency: z.string().trim().toUpperCase().length(3).optional(),
 });
 
 const { date: _date, ...recurringBaseFields } = baseExpenseFields;

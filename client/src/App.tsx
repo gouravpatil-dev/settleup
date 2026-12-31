@@ -13,6 +13,8 @@ import { JoinGroup } from "./pages/JoinGroup";
 import { Dashboard } from "./pages/Dashboard";
 import { Groups } from "./pages/Groups";
 import { GroupDetails } from "./pages/GroupDetails";
+import { Expenses } from "./pages/Expenses";
+import { Activity } from "./pages/Activity";
 import { AddExpense } from "./pages/AddExpense";
 import { EditExpense } from "./pages/EditExpense";
 import { ExpenseDetails } from "./pages/ExpenseDetails";
@@ -44,6 +46,8 @@ export function App() {
                     <Route path="/" element={<Dashboard />} />
                     <Route path="/groups" element={<Groups />} />
                     <Route path="/groups/:groupId" element={<GroupDetails />} />
+                    <Route path="/groups/:groupId/expenses" element={<Expenses />} />
+                    <Route path="/groups/:groupId/activity" element={<Activity />} />
                     <Route path="/groups/:groupId/expenses/new" element={<AddExpense />} />
                     <Route path="/groups/:groupId/expenses/:expenseId" element={<ExpenseDetails />} />
                     <Route path="/groups/:groupId/expenses/:expenseId/edit" element={<EditExpense />} />

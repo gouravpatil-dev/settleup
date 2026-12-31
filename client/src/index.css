@@ -1819,3 +1819,41 @@ a.list-item:hover {
   vertical-align: middle;
   margin-right: 0.35rem;
 }
+
+/* ---------- Group title, expense list, activity ---------- */
+
+.group-title {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.group-title h1 {
+  overflow-wrap: anywhere;
+}
+
+.expense-filters {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 0.75rem;
+}
+
+.expense-filters .field > * {
+  width: 100%;
+  min-width: 0;
+}
+
+.expense-search {
+  grid-column: 1 / -1;
+}
+
+.activity-text {
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 520px) {
+  .expense-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
