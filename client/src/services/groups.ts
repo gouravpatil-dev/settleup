@@ -1,5 +1,5 @@
 import { apiFetch } from "./api";
-import type { Group, GroupMember } from "../types";
+import type { Group, GroupActivityEvent, GroupMember } from "../types";
 
 export function listGroups(): Promise<{ groups: Group[] }> {
   return apiFetch("/groups");
@@ -34,4 +34,12 @@ export function addMember(groupId: string, email: string): Promise<{ member: Gro
 
 export function removeMember(groupId: string, userId: string): Promise<void> {
   return apiFetch(`/groups/${groupId}/members/${userId}`, { method: "DELETE" });
+}
+
+/** The group's latest changes, newest first. */
+export function listActivity(
+  groupId: string,
+  limit: number
+): Promise<{ activity: GroupActivityEvent[]; hasMore: boolean }> {
+  return apiFetch(`/groups/${groupId}/activity?limit=${limit}`);
 }

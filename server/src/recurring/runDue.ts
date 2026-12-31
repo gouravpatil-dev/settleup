@@ -2,7 +2,7 @@ import type Database from "better-sqlite3";
 import { RecurringExpenseService } from "../services/RecurringExpenseService.js";
 import { UserRepository } from "../repositories/UserRepository.js";
 import { GroupRepository } from "../repositories/GroupRepository.js";
-import { realtimeBus } from "../realtime/groupEvents.js";
+import { recordAndPublish } from "../realtime/recordAndPublish.js";
 
 /**
  * Creates every recurring expense that has fallen due (for one group,
@@ -34,13 +34,13 @@ export function runDueRecurringExpenses(db: Database.Database, groupId?: string)
 
       if (created.length === 1) {
         const e = created[0];
-        realtimeBus.publishGroupEvent({
+        recordAndPublish(db, {
           ...base,
           type: "expense.created",
           expense: { id: e.id, description: e.description, amount: e.amount, currency: e.currency },
         });
       } else if (created.length > 1) {
-        realtimeBus.publishGroupEvent({
+        recordAndPublish(db, {
           ...base,
           type: "recurring.generated",
           recurring: {
@@ -52,7 +52,7 @@ export function runDueRecurringExpenses(db: Database.Database, groupId?: string)
         });
       }
       if (paused) {
-        realtimeBus.publishGroupEvent({
+        recordAndPublish(db, {
           ...base,
           type: "recurring.updated",
           recurring: { id: recurring.id, description: recurring.description, amount: recurring.amount },

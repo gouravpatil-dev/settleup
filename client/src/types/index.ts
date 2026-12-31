@@ -280,6 +280,7 @@ export type GroupActivityType =
   | "member.added"
   | "member.removed"
   | "member.joined"
+  | "member.left"
   | "group.renamed"
   | "group.deleted"
   | "receipt.added"
@@ -301,8 +302,12 @@ export interface GroupActivityEvent {
   actor: { id: string; name: string };
   at: string;
   expense?: { id: string; description: string; amount: number; currency: string };
+  /** expense.updated: the old values of whichever of these the edit changed. */
+  before?: { description?: string; amount?: number };
   settlement?: { id: string; fromName: string; toName: string; amount: number };
   member?: { userId: string; name: string };
   recurring?: { id: string; description: string; amount: number; count?: number };
   rule?: { id: string; names: [string, string] };
+  /** group.renamed: what the group was called before. */
+  previousName?: string;
 }

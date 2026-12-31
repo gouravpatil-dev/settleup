@@ -91,6 +91,7 @@ expensesRouter.put(
   asyncHandler(async (req, res) => {
     const expenseService = new ExpenseService(getDb());
     const { splitType, participants, ...rest } = req.body;
+    const old = expenseService.getExpense(req.params.groupId, req.params.expenseId, req.user!.id);
     const expense = expenseService.updateExpense(
       req.params.groupId,
       req.params.expenseId,
@@ -101,6 +102,10 @@ expensesRouter.put(
     publishActivity(req, req.params.groupId, {
       type: "expense.updated",
       expense: expenseSummary(expense),
+      before: {
+        ...(old.description !== expense.description && { description: old.description }),
+        ...(old.amount !== expense.amount && { amount: old.amount }),
+      },
     });
   })
 );

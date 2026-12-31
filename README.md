@@ -8,7 +8,8 @@ expense obligations into a reduced set of final payments.
 algorithm page can now time the settlement solvers against each other
 and chart how they slow down as groups grow. The plan is to build the
 remaining phases in order (19 through 22), with demo mode (Phase 19) and
-deployment (Phase 21) in their normal place.
+deployment (Phase 21) in their normal place. A round of improvements to
+the existing app came first; see "Improvements before demo mode" below.
 
 ## Stack
 
@@ -51,6 +52,43 @@ npm run build       # production build → client/dist
 
 The frontend calls the backend at `http://localhost:4000/api` by
 default; override with `VITE_API_URL` if needed.
+
+## Improvements before demo mode
+
+Not a numbered phase: gaps in the existing app, closed before Phase 19.
+The scope below is a design decision.
+
+- **All expenses** at `/groups/:groupId/expenses`. The group page only
+  showed the latest 8. Search covers the title, notes, category, payer
+  and amount; filter by payer, category and dates; sort by date or
+  amount. The total follows the filters, and they live in the URL, so
+  opening an expense and going back keeps them. Filtering happens in the
+  browser (`client/src/utils/expenseFilters.ts`), which already has
+  every expense.
+- **Activity history** at `/groups/:groupId/activity`: who added, edited,
+  deleted, paid, joined or left, and when. An edit shows the old title
+  and amount if they changed. `GET /api/groups/:groupId/activity?limit=`
+  returns the newest entries (50 by default, up to 500). It keeps the
+  same events the live updates send (`recordAndPublish.ts`), in a new
+  `group_activity` table. Changes made before this update aren't in it.
+- **Renaming a group** in place, for the owner. The API already allowed
+  it, but the app had no button.
+- **Leaving a group:** members can now remove themselves with
+  `DELETE /api/groups/:groupId/members/:userId`, once they're settled up.
+  The invite link keeps working then; it's only turned off when the
+  owner removes someone.
+- **Notes** can be written and changed on the expense form.
+- **Fixed:** undoing a payment with someone who has left the group gave
+  them a debt nobody could settle. It's refused with 409 now, like
+  expense edits that would do the same.
+- **Fixed:** payments accepted dates that don't exist, such as 30
+  February.
+- **Fixed:** the API accepted other currencies and added them up as
+  rupees. New expenses must be in INR; an old one keeps its currency
+  when edited.
+- **Tests:** 319 server tests (9 new) and 172 client tests (22 new).
+  Also checked in Chrome against production builds with two people
+  logged in, at desktop and phone sizes.
 
 ## What's built (Phase 18)
 
@@ -845,9 +883,10 @@ written down in that phase's section below.
 
 ## Known limitations / not yet done
 
-- Deleting an expense can't be undone, and there's no history of what an
-  edit changed. If two people save the same expense, the last save wins
-- An expense's notes can't be changed in the UI (editing keeps them)
+- Deleting an expense can't be undone. If two people save the same
+  expense, the last save wins. The activity history shows old titles and
+  amounts, but not other changes, such as who an expense was split with
+- A group's owner can't leave it or hand it to someone else, only delete it
 - No email verification: sign-up doesn't check that the address is yours
 - Password reset needs a Brevo account to send real emails. If sending
   fails, the reason is only in the server's log
@@ -870,9 +909,8 @@ written down in that phase's section below.
   The expenses it already added can be edited one at a time
 - Analytics covers the whole group history; there's no date-range
   filter or per-person "my spending across all groups" view yet
-- Amounts are summed without currency conversion. The UI only creates
-  INR expenses, but the API accepts other currency codes, and those
-  would be added as if they were INR (this applies to balances too)
+- Rupees only. Expenses saved in another currency before that was
+  enforced are still added up as if they were INR
 - No deployment yet — see the scope note above for what's next
 - No demo data yet (Phase 19), so a new visitor has to register and
   create a group to see the main app
@@ -881,6 +919,5 @@ written down in that phase's section below.
   (the Render plan); scaling out would need the Socket.IO Redis adapter
 - Events sent while a tab was disconnected aren't replayed. The tab
   refetches everything when it reconnects instead, so data is correct
-  but the toasts for what happened meanwhile are skipped
-- There's no activity feed/history page yet; notifications are only
-  the live toasts
+  but the toasts for what happened meanwhile are skipped (the activity
+  page has them)

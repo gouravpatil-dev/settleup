@@ -14,10 +14,11 @@ import { LoadingState } from "../components/LoadingState";
 import { ErrorState, InlineError } from "../components/ErrorState";
 import { EmptyState } from "../components/EmptyState";
 import { InviteLink } from "../components/InviteLink";
+import { ExpenseRow } from "../components/ExpenseRow";
+import { GroupTitle } from "../components/GroupTitle";
 import { Avatar } from "../components/Avatar";
 import { SubmitButton } from "../components/SubmitButton";
 import { formatCurrency } from "../utils/currency";
-import { formatDate } from "../utils/date";
 
 const RECENT_COUNT = 8;
 
@@ -50,6 +51,7 @@ export function GroupDetails() {
   const [memberError, setMemberError] = useState<string | null>(null);
   const [busyMemberId, setBusyMemberId] = useState<string | null>(null);
   const [inviteVersion, setInviteVersion] = useState(0);
+  const [leaving, setLeaving] = useState(false);
   const [exporting, setExporting] = useState<ExportKind | null>(null);
 
   if (loading) return <LoadingState label="Loading group…" />;
@@ -119,6 +121,26 @@ export function GroupDetails() {
     }
   }
 
+  async function handleLeave() {
+    if (!groupId || !user) return;
+    const ok = await confirm({
+      title: `Leave "${group.name}"?`,
+      message: "You'll lose access to this group. Expenses you're part of stay in it. To come back, you'll need the owner to add you or send you an invite link.",
+      confirmLabel: "Leave group",
+      danger: true,
+    });
+    if (!ok) return;
+    setLeaving(true);
+    try {
+      await removeMember(groupId, user.id);
+      toast.success(`You left "${group.name}"`);
+      navigate("/groups", { replace: true });
+    } catch (err) {
+      toast.error(errorMessage(err, "Could not leave the group"));
+      setLeaving(false);
+    }
+  }
+
   async function handleDeleteGroup() {
     if (!groupId) return;
     const ok = await confirm({
@@ -145,7 +167,7 @@ export function GroupDetails() {
 
       <div className="page-header">
         <div>
-          <h1>{group.name}</h1>
+          <GroupTitle group={group} canRename={isOwner} onRenamed={refetch} />
           <p className="muted">
             {members.length} {members.length === 1 ? "member" : "members"} · {expenses.length}{" "}
             {expenses.length === 1 ? "expense" : "expenses"}
@@ -154,6 +176,9 @@ export function GroupDetails() {
         <div className="page-actions">
           <Link to={`/groups/${groupId}/analytics`} className="btn">
             Analytics
+          </Link>
+          <Link to={`/groups/${groupId}/activity`} className="btn">
+            Activity
           </Link>
           <Link to={`/groups/${groupId}/recurring`} className="btn">
             Recurring
@@ -202,6 +227,11 @@ export function GroupDetails() {
         <section className="card">
           <div className="card-header">
             <h2>Recent expenses</h2>
+            {expenses.length > 0 && (
+              <Link to={`/groups/${groupId}/expenses`} className="small">
+                {expenses.length > RECENT_COUNT ? `View all ${expenses.length}` : "Search"} →
+              </Link>
+            )}
           </div>
           {recentExpenses.length === 0 ? (
             <EmptyState icon="🧾" title="No expenses yet">
@@ -211,41 +241,10 @@ export function GroupDetails() {
             </EmptyState>
           ) : (
             <ul className="list">
-              {recentExpenses.map((expense) => {
-                const payer = nameByUser.get(expense.paidBy) ?? "Former member";
-                return (
-                  <li key={expense.id}>
-                    <Link to={`/groups/${groupId}/expenses/${expense.id}`} className="list-item">
-                      <Avatar name={payer} seed={expense.paidBy} size="sm" />
-                      <span className="list-item-main">
-                        <span className="list-item-title">
-                          {expense.description}
-                          {expense.recurringId && (
-                            <span className="expense-flag" title="Repeats automatically" aria-label="Recurring">
-                              🔁
-                            </span>
-                          )}
-                          {expense.receipt && (
-                            <span className="expense-flag" title="Has a receipt" aria-label="Has a receipt">
-                              📎
-                            </span>
-                          )}
-                        </span>
-                        <span className="list-item-sub">
-                          {payer} paid · {formatDate(expense.date)}
-                        </span>
-                      </span>
-                      <span className="list-item-end amount">{formatCurrency(expense.amount)}</span>
-                    </Link>
-                  </li>
-                );
-              })}
+              {recentExpenses.map((expense) => (
+                <ExpenseRow key={expense.id} expense={expense} payer={nameByUser.get(expense.paidBy)} />
+              ))}
             </ul>
-          )}
-          {expenses.length > RECENT_COUNT && (
-            <p className="small muted">
-              Showing the {RECENT_COUNT} most recent of {expenses.length}.
-            </p>
           )}
         </section>
 
@@ -349,6 +348,34 @@ export function GroupDetails() {
           </div>
         </div>
       </section>
+
+      {!isOwner && (
+        <section className="card">
+          <div className="card-header">
+            <div>
+              <h2>Leave this group</h2>
+              <p className="small muted">
+                {myBalance === 0 ? (
+                  "You're settled up, so you can leave whenever you like."
+                ) : (
+                  <>
+                    You can leave once your balance is settled.{" "}
+                    <Link to={`/groups/${groupId}/balances`}>Settle up</Link>
+                  </>
+                )}
+              </p>
+            </div>
+            <button
+              type="button"
+              className="danger"
+              onClick={handleLeave}
+              disabled={leaving || myBalance !== 0}
+            >
+              {leaving ? "Leaving…" : "Leave group"}
+            </button>
+          </div>
+        </section>
+      )}
 
       {isOwner && (
         <section className="card">

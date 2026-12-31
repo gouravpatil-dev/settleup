@@ -91,8 +91,11 @@ export class GroupService {
       .find((m) => m.userId === user.id)!;
   }
 
+  /** The owner can remove anyone; everyone else can only remove themselves (leave). */
   removeMember(groupId: string, requesterId: string, targetUserId: string): void {
-    this.requireOwner(groupId, requesterId);
+    const leaving = requesterId === targetUserId;
+    if (leaving) requireGroupMembership(this.members, groupId, requesterId);
+    else this.requireOwner(groupId, requesterId);
 
     const target = this.members.findMembership(groupId, targetUserId);
     if (!target) {
@@ -112,15 +115,18 @@ export class GroupService {
       .find((b) => b.userId === targetUserId);
     if (targetBalance && targetBalance.balance !== 0) {
       throw new ConflictError(
-        "This member still has an unsettled balance. Settle up with them before removing them."
+        leaving
+          ? "You still have an unsettled balance. Settle up before leaving."
+          : "This member still has an unsettled balance. Settle up with them before removing them."
       );
     }
 
-    // They may still have the invite link, which would let them straight
-    // back in, so it stops working too.
+    // Someone removed may still have the invite link, which would let them
+    // straight back in, so it stops working too. Leaving is their own
+    // choice, so then the link stays.
     this.db.transaction(() => {
       this.members.remove(groupId, targetUserId);
-      this.invites.delete(groupId);
+      if (!leaving) this.invites.delete(groupId);
     })();
   }
 

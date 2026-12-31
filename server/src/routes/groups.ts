@@ -10,6 +10,7 @@ import { settlementsRouter } from "./settlements.js";
 import { analyticsRouter } from "./analytics.js";
 import { recurringRouter } from "./recurring.js";
 import { exportsRouter } from "./exports.js";
+import { activityRouter } from "./activity.js";
 import { paymentRulesRouter } from "./paymentRules.js";
 import { runDueRecurringExpenses } from "../recurring/runDue.js";
 import { publishActivity } from "../realtime/publishActivity.js";
@@ -43,6 +44,7 @@ groupsRouter.use("/:groupId/analytics", analyticsRouter);
 groupsRouter.use("/:groupId/recurring", recurringRouter);
 groupsRouter.use("/:groupId/export", exportsRouter);
 groupsRouter.use("/:groupId/payment-rules", paymentRulesRouter);
+groupsRouter.use("/:groupId/activity", activityRouter);
 
 groupsRouter.post(
   "/",
@@ -79,9 +81,15 @@ groupsRouter.patch(
   validate(renameGroupSchema),
   asyncHandler(async (req, res) => {
     const groupService = new GroupService(getDb());
+    const before = groupService.getGroupForMember(req.params.groupId, req.user!.id);
     const group = groupService.renameGroup(req.params.groupId, req.user!.id, req.body.name);
     res.status(200).json({ group });
-    publishActivity(req, group.id, { type: "group.renamed", groupName: group.name });
+    if (group.name === before.name) return;
+    publishActivity(req, group.id, {
+      type: "group.renamed",
+      groupName: group.name,
+      previousName: before.name,
+    });
   })
 );
 
@@ -153,6 +161,7 @@ groupsRouter.delete(
   })
 );
 
+// Removes someone (owner only), or leaves the group when it's your own id.
 groupsRouter.delete(
   "/:groupId/members/:userId",
   validate(groupMemberParamsSchema, "params"),
@@ -164,12 +173,13 @@ groupsRouter.delete(
       .find((m) => m.userId === userId);
     groupService.removeMember(groupId, req.user!.id, userId);
     res.status(204).send();
+    const left = userId === req.user!.id;
     // The removed person is no longer a member, so name them explicitly:
     // their open tabs need to know they've lost access.
     publishActivity(
       req,
       groupId,
-      { type: "member.removed", member: { userId, name: removed?.name ?? "A member" } },
+      { type: left ? "member.left" : "member.removed", member: { userId, name: removed?.name ?? "A member" } },
       [userId]
     );
   })

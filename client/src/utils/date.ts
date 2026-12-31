@@ -41,3 +41,10 @@ export function formatTimestampDate(timestamp: string): string {
   const date = new Date(iso);
   return Number.isNaN(date.getTime()) ? formatDate(timestamp) : dateFormatter.format(date);
 }
+
+const timeFormatter = new Intl.DateTimeFormat("en-IN", { hour: "numeric", minute: "2-digit" });
+
+/** The local time of an ISO timestamp, e.g. "7:05 pm". */
+export function formatTime(iso: string): string {
+  return timeFormatter.format(new Date(iso));
+}

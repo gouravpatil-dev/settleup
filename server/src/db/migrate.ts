@@ -252,6 +252,24 @@ const migrations: Migration[] = [
       `);
     },
   },
+  {
+    // Activity history: the live notifications, kept.
+    id: "0009_group_activity",
+    up: (db) => {
+      db.exec(`
+        -- seq gives the exact order; two events can share a timestamp.
+        -- The event is stored as it was sent, names included, so an entry
+        -- still reads correctly after the expense or person is gone.
+        CREATE TABLE group_activity (
+          seq INTEGER PRIMARY KEY AUTOINCREMENT,
+          group_id TEXT NOT NULL REFERENCES groups(id) ON DELETE CASCADE,
+          event_json TEXT NOT NULL
+        );
+
+        CREATE INDEX idx_group_activity_group ON group_activity(group_id, seq);
+      `);
+    },
+  },
 ];
 
 export function runMigrations(db: Database.Database): void {
